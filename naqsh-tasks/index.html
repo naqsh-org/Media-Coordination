@@ -452,13 +452,13 @@ async function pushSync(){ // يربط الجهاز بالحساب الحالي 
   try{await navigator.serviceWorker.register('sw.js')}catch(e){return}
   const s=await pushSub();pushOn=!!s&&Notification.permission==='granted';
   if(pushOn){const j=s.toJSON();await sb.rpc('push_save',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_ua:navigator.userAgent})}
-  renderPushUI();
+  await tgLoad();renderPushUI();
 }
 function pushDiag(){
   const ua=navigator.userAgent,dev=isIOS?'آيفون/آيباد':/Android/i.test(ua)?'أندرويد':'كمبيوتر';
   const br=inApp?'متصفح داخل تطبيق':/EdgA?\//.test(ua)?'Edge':/SamsungBrowser/.test(ua)?'Samsung Internet':/CriOS|Chrome\//.test(ua)?'Chrome':/Firefox|FxiOS/.test(ua)?'Firefox':/Safari/.test(ua)?'Safari':'غير معروف';
   const perm=('Notification' in window)?Notification.permission:'—';
-  return `${dev} · ${br} · ${standalone()?'من الأيقونة':'من المتصفح'} · الإذن: ${perm} · الخدمة: ${('serviceWorker' in navigator)&&navigator.serviceWorker.controller?'تعمل':'لم تبدأ'} · الإصدار 1.2`;
+  return `${dev} · ${br} · ${standalone()?'من الأيقونة':'من المتصفح'} · الإذن: ${perm} · الخدمة: ${('serviceWorker' in navigator)&&navigator.serviceWorker.controller?'تعمل':'لم تبدأ'} · الإصدار 1.3`;
 }
 function pushHelp(st){
   const and=/Android/i.test(navigator.userAgent);
@@ -495,12 +495,34 @@ async function enablePush(){
   }catch(e){window.__pushErr=String(e&&e.message||e).slice(0,120);pushHelp('fail')}
 }
 async function disablePush(){const s=await pushSub();if(s){await sb.rpc('push_remove',{p_endpoint:s.endpoint});try{await s.unsubscribe()}catch(e){}}pushOn=false;renderPushUI();toast('أُوقفت إشعارات الموبايل على هذا الجهاز')}
+/* ---------- telegram ---------- */
+let tgLinked=null;
+async function tgLoad(){try{const {data,error}=await sb.from('tg_links').select('tg_name,linked_at').eq('user_id',S.me).maybeSingle();tgLinked=error?null:(data||false)}catch(e){tgLinked=null}}
+async function tgConnect(){
+  const {data,error}=await sb.rpc('tg_start');
+  if(error){toast(error.message||'تعذّر بدء الربط');return}
+  const url=`https://t.me/${data.bot}?start=${data.code}`;
+  modal(`<h2>ربط تيليغرام</h2>
+  <div style="line-height:1.9">١. اضغط <b>«فتح تيليغرام»</b><br>٢. في محادثة البوت اضغط <b>«Start» / «ابدأ»</b><br>٣. ارجع إلى هنا — يتم الربط تلقائياً</div>
+  <a class="btn" href="${esc(url)}" target="_blank" rel="noopener" style="justify-content:center;font-size:17px;min-height:50px;text-decoration:none">✈️ فتح تيليغرام</a>
+  <div id="tgWait" class="note" style="text-align:center">بانتظار الضغط على Start في تيليغرام…</div>
+  <small style="color:var(--mut);line-height:1.7">لم يفتح؟ ابحث في تيليغرام عن <b dir="ltr">@${esc(data.bot)}</b> وأرسل له:<br><code dir="ltr" style="user-select:all">/start ${esc(data.code)}</code><br>الرمز صالح لمدة 30 دقيقة.</small>
+  <div class="acts"><button type="button" class="btn ghost" data-act="mclose">إغلاق</button></div>`,async()=>{});
+  const t0=Date.now();
+  const poll=async()=>{
+    if(!$('#tgWait'))return;
+    await tgLoad();
+    if(tgLinked){$('#tgWait').innerHTML='✅ تم الربط — ستصلك الإشعارات على تيليغرام';$('#tgWait').style.color='#2e9e6a';renderPushUI();return}
+    if(Date.now()-t0<30*60e3)setTimeout(poll,3000);
+  };setTimeout(poll,3000);
+}
+async function tgDisconnect(){await sb.rpc('tg_unlink');tgLinked=false;closeModal();renderPushUI();toast('أُلغي ربط تيليغرام')}
 async function pushLogout(){try{const s=await pushSub();if(s)await sb.rpc('push_remove',{p_endpoint:s.endpoint})}catch(e){}}
 function pushCard(){
-  const st=pushState();if(st==='on')return '';
+  const st=pushState();if(st==='on'||tgLinked)return '';
   try{if(localStorage.getItem('nq_push_later')>Date.now())return ''}catch(e){}
   const ios=st==='ios-install',den=st==='denied';
-  return `<div class="box" id="pushCard" style="border-color:var(--teal);display:flex;gap:14px;align-items:center;flex-wrap:wrap"><div style="font-size:30px">📲</div><div style="flex:1;min-width:220px"><b>إشعارات الموبايل</b><br><small style="color:var(--mut)">${ios?'على الآيفون: أضف البرنامج إلى الشاشة الرئيسية من زر المشاركة ⬆️ ← «إضافة إلى الشاشة الرئيسية»، ثم افتحه من الأيقونة واضغط «تفعيل».':den?'الإشعارات محظورة لهذا الموقع. فعّلها من إعدادات المتصفح ← إعدادات الموقع ← الإشعارات.':'فعّلها ليصلك تنبيه على هاتفك عند إسناد مهمة لك أو ذكرك في تعليق، حتى والبرنامج مغلق.'}</small></div><button class="btn" data-act="pushon">${den?'كيف أسمح بها؟':st!=='off'?'كيف أفعّلها؟':'تفعيل الإشعارات'}</button><button class="btn ghost sm" data-act="pushlater">لاحقاً</button></div>`;
+  return `<div class="box" id="pushCard" style="border-color:var(--teal);display:flex;gap:14px;align-items:center;flex-wrap:wrap"><div style="font-size:30px">📲</div><div style="flex:1;min-width:220px"><b>إشعارات الموبايل</b><br><small style="color:var(--mut)">${ios?'على الآيفون: أضف البرنامج إلى الشاشة الرئيسية من زر المشاركة ⬆️ ← «إضافة إلى الشاشة الرئيسية»، ثم افتحه من الأيقونة واضغط «تفعيل».':den?'الإشعارات محظورة لهذا الموقع. فعّلها من إعدادات المتصفح ← إعدادات الموقع ← الإشعارات.':'فعّلها ليصلك تنبيه على هاتفك عند إسناد مهمة لك أو ذكرك في تعليق، حتى والبرنامج مغلق.'}</small></div><button class="btn" data-act="pushon">${den?'كيف أسمح بها؟':st!=='off'?'كيف أفعّلها؟':'تفعيل الإشعارات'}</button>${tgLinked===false?'<button class="btn ghost" data-act="tgon">✈️ أو اربط تيليغرام</button>':''}<button class="btn ghost sm" data-act="pushlater">لاحقاً</button></div>`;
 }
 function renderPushUI(){const c=$('#pushCard');if(c){const h=pushCard();if(h)c.outerHTML=h;else c.remove()}}
 function handleLink(search){
@@ -556,7 +578,7 @@ function renderNav(){
     }
   }
   if(isAdmin()){const p=S.members.filter(m=>m.role===null&&!(m.spaces||[]).length).length;h+=`<div class="nh"><span>الإدارة</span></div><button class="nv ${S.view==='members'?'on':''}" data-go="members">الأعضاء والصلاحيات${p?`<span class="n" style="background:#EF426F">${p} جديد</span>`:''}</button><button class="nv" data-act="addSpace">+ مساحة عمل جديدة</button>`}
-  h+=`<button class="nv" data-act="logout" style="margin-top:14px;color:var(--sbm)">تسجيل الخروج</button><small style="display:block;text-align:center;color:var(--sbm);opacity:.6;margin-top:6px">الإصدار 1.2</small>`;
+  h+=`<button class="nv" data-act="logout" style="margin-top:14px;color:var(--sbm)">تسجيل الخروج</button><small style="display:block;text-align:center;color:var(--sbm);opacity:.6;margin-top:6px">الإصدار 1.3</small>`;
   $('#side').innerHTML=h;
 }
 function renderMain(){
@@ -940,7 +962,7 @@ function setPw(id){
   $('#mform [data-gen]').onclick=()=>{$('#mform [name=pw]').value=genPw()};
 }
 function account(){
-  modal(`<h2>حسابي</h2><p style="margin:0;color:var(--mut)">اسم المستخدم: <b dir="ltr">${esc(loginOf(mem(S.me)))}</b></p><label>الاسم الظاهر للزملاء<input name="name" value="${esc(nm(S.me))}"></label><label>كلمة مرور جديدة (اتركها فارغة إن لم ترد تغييرها)<span class="pw"><input name="pw" type="password" minlength="6" autocomplete="new-password" dir="ltr"><button type="button" class="eye" data-eye aria-label="إظهار كلمة المرور"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></span></label>${(()=>{const st=pushState();return `<div class="note" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:200px">📲 إشعارات الموبايل على هذا الجهاز: <b>${st==='on'?'مفعّلة ✅':st==='ios-install'?'أضف البرنامج للشاشة الرئيسية أولاً':st==='inapp'?'افتح الرابط في المتصفح':st==='ios-old'?'تحتاج تحديث iOS':st==='denied'?'محظورة من المتصفح':st==='unsupported'?'غير مدعومة في هذا المتصفح':'غير مفعّلة'}</b></span>${st==='on'?'<button type="button" class="btn ghost sm" data-act="pushtest">إشعار تجريبي</button><button type="button" class="btn ghost sm" data-act="pushoff">إيقاف</button>':'<button type="button" class="btn sm" data-act="pushon">'+(st==='off'?'تفعيل':'كيف أفعّلها؟')+'</button>'}</div>`})()}<div class="acts"><button type="button" class="btn ghost" data-act="mclose">إغلاق</button><button class="btn">حفظ</button></div>`,
+  modal(`<h2>حسابي</h2><p style="margin:0;color:var(--mut)">اسم المستخدم: <b dir="ltr">${esc(loginOf(mem(S.me)))}</b></p><label>الاسم الظاهر للزملاء<input name="name" value="${esc(nm(S.me))}"></label><label>كلمة مرور جديدة (اتركها فارغة إن لم ترد تغييرها)<span class="pw"><input name="pw" type="password" minlength="6" autocomplete="new-password" dir="ltr"><button type="button" class="eye" data-eye aria-label="إظهار كلمة المرور"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></span></label>${(()=>{const st=pushState();return `<div class="note" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:200px">📲 إشعارات الموبايل على هذا الجهاز: <b>${st==='on'?'مفعّلة ✅':st==='ios-install'?'أضف البرنامج للشاشة الرئيسية أولاً':st==='inapp'?'افتح الرابط في المتصفح':st==='ios-old'?'تحتاج تحديث iOS':st==='denied'?'محظورة من المتصفح':st==='unsupported'?'غير مدعومة في هذا المتصفح':'غير مفعّلة'}</b></span>${st==='on'?'<button type="button" class="btn ghost sm" data-act="pushtest">إشعار تجريبي</button><button type="button" class="btn ghost sm" data-act="pushoff">إيقاف</button>':'<button type="button" class="btn sm" data-act="pushon">'+(st==='off'?'تفعيل':'كيف أفعّلها؟')+'</button>'}</div>${tgLinked===null?'':`<div class="note" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:200px">✈️ إشعارات تيليغرام: <b>${tgLinked?'مربوطة ✅'+(tgLinked.tg_name?' ('+esc(tgLinked.tg_name)+')':''):'غير مربوطة'}</b></span>${tgLinked?'<button type="button" class="btn ghost sm" data-act="tgoff">إلغاء الربط</button>':'<button type="button" class="btn sm" data-act="tgon">ربط تيليغرام</button>'}</div>`}`})()}<div class="acts"><button type="button" class="btn ghost" data-act="mclose">إغلاق</button><button class="btn">حفظ</button></div>`,
   async fd=>{
     const n=(fd.get('name')||'').trim(),pw=fd.get('pw')||'';
     if(n&&n!==nm(S.me)){const {error}=await sb.rpc('set_my_name',{n});if(error){toast('تعذّر حفظ الاسم');return false}refetch('members')}
@@ -1009,6 +1031,8 @@ document.addEventListener('click',async e=>{
     if(a==='addUser'){addUser();return}
     if(a==='logout'){await pushLogout();await sb.auth.signOut();location.reload();return}
     if(a==='pushon'){enablePush();return}
+    if(a==='tgon'){tgConnect();return}
+    if(a==='tgoff'){tgDisconnect();return}
     if(a==='pushoff'){disablePush();closeModal&&closeModal();return}
     if(a==='pushtest'){const {error}=await sb.rpc('push_test');toast(error?(error.message||'تعذّر'):'أُرسل إشعار تجريبي — يصل خلال ثوانٍ');return}
     if(a==='pushlater'){try{localStorage.setItem('nq_push_later',String(Date.now()+3*864e5))}catch(e){}renderPushUI();return}

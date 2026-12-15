@@ -71,6 +71,7 @@ h1,h2,h3{margin:0;line-height:1.15}
 .nh button{color:var(--sbm);font-size:20px;width:32px;height:32px;border-radius:8px}.nh button:hover{background:var(--sbh);color:#fff}
 .dot{width:11px;height:11px;border-radius:4px;background:var(--c);flex:none}
 .nl{padding-inline-start:30px;font-size:15px;min-height:38px}
+.nl2{padding-inline-start:46px;font-size:14px;min-height:34px}
 .addl{color:var(--sbm);font-size:14px}
 main{display:flex;flex-direction:column;min-width:0}
 .top{display:flex;gap:10px;align-items:center;padding:10px 20px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
@@ -319,19 +320,28 @@ const role=()=>mem(S.me)?.role||null;
 const isAdmin=()=>role()==='admin';
 const seesAll=()=>['admin','manager','viewer'].includes(role());
 const spaceOk=sid=>isAdmin()||(!!role()&&(mem(S.me)?.spaces||[]).includes(sid));
-const canCreate=sid=>spaceOk(sid)&&['admin','manager'].includes(role());
-const canFull=t=>role()==='admin'||(role()==='manager'&&spaceOk(t.space));
+const myLists=()=>mem(S.me)?.lists||[];
+const canCreate=sid=>spaceOk(sid)&&(role()==='admin'||(role()==='manager'&&listsOf(sid).length>0));
+const mgrList=l=>myLists().includes(l)||myLists().includes(parentOf(l));
+const canSub=pid=>isAdmin()||(role()==='manager'&&myLists().includes(pid)&&!parentOf(pid));
+const canFull=t=>role()==='admin'||(role()==='manager'&&spaceOk(t.space)&&(mgrList(t.list)||t.createdBy===S.me));
+const taskLists=sid=>listsOf(sid).filter(l=>isAdmin()||mgrList(l.id));
 const canEdit=t=>canFull(t)||(role()==='member'&&spaceOk(t.space)&&(t.assignees||[]).includes(S.me));
 const canDel=t=>canFull(t);
 const canComment=t=>!!role()&&role()!=='viewer'&&spaceOk(t.space);
-const canLists=sid=>isAdmin()||(role()==='manager'&&spaceOk(sid));
+const canLists=sid=>isAdmin();
 const spaces=()=>S.spaces.filter(s=>spaceOk(s.id)).sort((a,b)=>(a.ord||0)-(b.ord||0));
 const listsOf=sid=>S.lists.filter(l=>l.space===sid).sort((a,b)=>(a.ord||0)-(b.ord||0));
-const listName=id=>S.lists.find(l=>l.id===id)?.name||'';
+const parentOf=id=>S.lists.find(l=>l.id===id)?.parent||null;
+const isMain=l=>!l.parent||!S.lists.some(x=>x.id===l.parent);
+const mainsOf=sid=>listsOf(sid).filter(isMain);
+const subsOf=pid=>S.lists.filter(l=>l.parent===pid).sort((a,b)=>(a.ord||0)-(b.ord||0));
+const listName=id=>{const l=S.lists.find(x=>x.id===id);if(!l)return '';const p=l.parent&&S.lists.find(x=>x.id===l.parent);return p?p.name+' › '+l.name:l.name};
+const inList=(t,lid)=>t.list===lid||parentOf(t.list)===lid;
 const spaceOf=id=>S.spaces.find(s=>s.id===id);
 const wsName=id=>id==='roya'?'رؤية':id==='naqsh'?'نقش':(spaceOf(id)?.name||'');
 const people=sid=>S.members.filter(m=>m.role&&m.role!=='viewer'&&(m.role==='admin'||(m.spaces||[]).includes(sid))).map(m=>m.id);
-const assignable=(sid,creator)=>S.members.filter(m=>(m.role==='member'||m.role==='manager')&&(m.spaces||[]).includes(sid)&&m.id!==creator).map(m=>m.id);
+const assignable=(sid,creator)=>{const team=role()==='manager'?(mem(S.me)?.team||[]):null;return S.members.filter(m=>(team?team.includes(m.id)&&m.role==='member':(m.role==='member'||m.role==='manager'))&&(m.spaces||[]).includes(sid)&&m.id!==creator).map(m=>m.id)};
 const match=t=>!S.q||(t.title||'').includes(S.q)||(t.desc||'').includes(S.q);
 const vis=()=>S.tasks.filter(t=>t.space===S.ws&&spaceOk(t.space)&&match(t));
 const sortT=a=>a.sort((x,y)=>ST.indexOf(stO(x.status))-ST.indexOf(stO(y.status))||(x.due||'9999').localeCompare(y.due||'9999')||PR.indexOf(prO(x.priority))-PR.indexOf(prO(y.priority)));
@@ -444,7 +454,12 @@ function renderNav(){
   if(ws){const s=ws,on=S.view==='space';
     h+=`<div class="nh"><span>القوائم</span>${canLists(s.id)?`<button data-act="addList" data-sid="${esc(s.id)}" aria-label="قائمة جديدة">+</button>`:''}</div>`;
     h+=`<button class="nv ${on&&!S.list?'on':''}" data-space="${esc(s.id)}" data-list="">☰ ${seesAll()?'كل المهام':'كل مهامي'}<span class="n">${S.tasks.filter(t=>t.space===s.id&&t.status!=='done').length}</span></button>`;
-    for(const l of listsOf(s.id))h+=`<button class="nv nl ${on&&S.list===l.id?'on':''}" data-space="${esc(s.id)}" data-list="${esc(l.id)}">${esc(l.name)}<span class="n">${S.tasks.filter(t=>t.list===l.id&&t.status!=='done').length||''}</span></button>`;
+    const cnt=lid=>S.tasks.filter(t=>inList(t,lid)&&t.status!=='done').length||'';
+    for(const l of mainsOf(s.id)){
+      h+=`<button class="nv nl ${on&&S.list===l.id?'on':''}" data-space="${esc(s.id)}" data-list="${esc(l.id)}">${esc(l.name)}<span class="n">${cnt(l.id)}</span></button>`;
+      for(const c of subsOf(l.id))h+=`<button class="nv nl nl2 ${on&&S.list===c.id?'on':''}" data-space="${esc(s.id)}" data-list="${esc(c.id)}">↳ ${esc(c.name)}<span class="n">${cnt(c.id)}</span></button>`;
+      if(canSub(l.id))h+=`<button class="nv nl nl2 addl" data-act="addList" data-sid="${esc(s.id)}" data-parent="${esc(l.id)}">+ قائمة فرعية</button>`;
+    }
   }
   if(isAdmin()){const p=S.members.filter(m=>m.role===null&&!(m.spaces||[]).length).length;h+=`<div class="nh"><span>الإدارة</span></div><button class="nv ${S.view==='members'?'on':''}" data-go="members">الأعضاء والصلاحيات${p?`<span class="n" style="background:#EF426F">${p} جديد</span>`:''}</button><button class="nv" data-act="addSpace">+ مساحة عمل جديدة</button>`}
   h+=`<button class="nv" data-act="logout" style="margin-top:14px;color:var(--sbm)">تسجيل الخروج</button>`;
@@ -475,12 +490,12 @@ function viewMy(c){
   ${mine.length?[['متأخرة','#d93d42',L],['اليوم','#27767c',D],['خلال ٧ أيام','#2f74d0',W],['لاحقاً','#7d8b96',Fu],['بلا موعد','#94a3b8',N]].filter(g=>g[2].length).map(g=>grp(...g)).join(''):'<div class="empty">لا مهام مفتوحة مسندة لك. أحسنت!</div>'}
   ${made.length?grp('مهام أسندتها لغيري','#152d34',made):''}`;
 }
-function filtered(){return sortT(vis().filter(t=>(!S.list||t.list===S.list)&&(S.done||t.status!=='done')&&(!S.fP||t.priority===S.fP)&&(!S.fA||(S.fA==='none'?!(t.assignees||[]).length:(t.assignees||[]).includes(S.fA)))))}
+function filtered(){return sortT(vis().filter(t=>(!S.list||inList(t,S.list))&&(S.done||t.status!=='done')&&(!S.fP||t.priority===S.fP)&&(!S.fA||(S.fA==='none'?!(t.assignees||[]).length:(t.assignees||[]).includes(S.fA)))))}
 function viewSpace(c){
   const s=spaceOf(S.ws);if(!s){S.view='my';return viewMy(c)}
   const ls=listsOf(s.id),ppl=assignable(s.id),arr=filtered();
-  let h=`<div class="ph"><h1>${esc(S.list?listName(S.list):s.name)}</h1><span class="sp"></span>${canLists(s.id)?`<button class="btn ghost sm" data-act="manage" data-sid="${esc(s.id)}">إدارة القوائم</button>`:''}${canCreate(s.id)?'<button class="btn sm" data-act="new">+ مهمة</button>':''}</div>
-  <div class="chips"><button class="chip ${!S.list?'on':''}" data-space="${esc(s.id)}" data-list="">كل القوائم</button>${ls.map(l=>`<button class="chip ${S.list===l.id?'on':''}" data-space="${esc(s.id)}" data-list="${esc(l.id)}">${esc(l.name)}</button>`).join('')}</div>
+  let h=`<div class="ph"><h1>${esc(S.list?listName(S.list):s.name)}</h1><span class="sp"></span>${isAdmin()||(role()==='manager'&&mainsOf(s.id).some(l=>myLists().includes(l.id)))?`<button class="btn ghost sm" data-act="manage" data-sid="${esc(s.id)}">إدارة القوائم</button>`:''}${canCreate(s.id)?'<button class="btn sm" data-act="new">+ مهمة</button>':''}</div>
+  <div class="chips"><button class="chip ${!S.list?'on':''}" data-space="${esc(s.id)}" data-list="">كل القوائم</button>${mainsOf(s.id).flatMap(l=>[l,...subsOf(l.id)]).map(l=>`<button class="chip ${S.list===l.id?'on':''}" data-space="${esc(s.id)}" data-list="${esc(l.id)}">${esc(l.parent?'↳ '+l.name:l.name)}</button>`).join('')}</div>
   <div class="bar"><div class="tabs">${[['list','قائمة'],['board','لوحة'],['cal','تقويم']].map(([k,n])=>`<button class="${S.mode===k?'on':''}" data-mode="${k}">${n}</button>`).join('')}</div>
   ${seesAll()?'':'<!--'}<select id="fA" aria-label="المكلّف"><option value="">كل المكلّفين</option><option value="none" ${S.fA==='none'?'selected':''}>غير مُسنَدة</option>${ppl.map(i=>`<option value="${esc(i)}" ${S.fA===i?'selected':''}>${esc(nm(i))}</option>`).join('')}</select>${seesAll()?'':'-->'}
   <select id="fP" aria-label="الأولوية"><option value="">كل الأولويات</option>${PR.map(p=>`<option value="${p.k}" ${S.fP===p.k?'selected':''}>${p.n}</option>`).join('')}</select>
@@ -514,7 +529,7 @@ function viewOver(c){
   const mx=Math.max(1,...ppl.map(p=>p.o));
   c.innerHTML=`<div class="ph"><h1>${L.length?`${L.length} مهام متأخرة تحتاج متابعة`:'كل المهام ضمن مواعيدها'}</h1></div>
   <div class="kpis"><div class="kpi hot"><b>${open.length}</b><span>مهمة مفتوحة</span></div><div class="kpi"><b style="color:${L.length?'var(--red)':'inherit'}">${L.length}</b><span>متأخرة</span></div><div class="kpi"><b>${soon}</b><span>مستحقة خلال ٧ أيام</span></div><div class="kpi"><b>${all.length-open.length}</b><span>منجزة</span></div></div>
-  <div class="two"><div class="box"><h2>حسب القائمة</h2>${listsOf(S.ws).map(s=>{const a=all.filter(t=>t.list===s.id),d=a.filter(t=>t.status==='done').length;return `<div style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(s.name)}</b><span style="color:var(--mut)">${a.length?Math.round(d/a.length*100):0}% منجز · ${a.length} مهمة</span></div>${sbar(a)}</div>`}).join('')||'<p>لا قوائم</p>'}<div class="leg">${ST.map(x=>`<span style="--c:${x.c}">${x.n}</span>`).join('')}</div></div>
+  <div class="two"><div class="box"><h2>حسب القائمة</h2>${mainsOf(S.ws).map(s=>{const a=all.filter(t=>inList(t,s.id)),d=a.filter(t=>t.status==='done').length;return `<div style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(s.name)}</b><span style="color:var(--mut)">${a.length?Math.round(d/a.length*100):0}% منجز · ${a.length} مهمة</span></div>${sbar(a)}</div>`}).join('')||'<p>لا قوائم</p>'}<div class="leg">${ST.map(x=>`<span style="--c:${x.c}">${x.n}</span>`).join('')}</div></div>
   <div class="box"><h2>عبء العمل لكل عضو</h2>${ppl.map(p=>`<div class="wl"><span style="display:flex;gap:6px;align-items:center">${av(p.id)}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(nm(p.id))}</span></span><div class="tr"><i style="--c:var(--red);width:${p.l/mx*100}%"></i><i style="--c:var(--teal);width:${(p.o-p.l)/mx*100}%"></i></div><span style="color:var(--mut);font-size:14px">${p.o}${p.l?` <b style="color:var(--red)">(${p.l})</b>`:''}</span></div>`).join('')||'<p style="color:var(--mut)">لا أعضاء في هذه المساحة بعد.</p>'}<div class="leg" style="margin-top:8px"><span style="--c:var(--teal)">مفتوحة</span><span style="--c:var(--red)">متأخرة</span></div></div></div>`;
 }
 function viewMembers(c){
@@ -522,15 +537,15 @@ function viewMembers(c){
   const pending=S.members.filter(m=>m.role===null&&!(m.spaces||[]).length);
   const stopped=S.members.filter(m=>m.role===null&&(m.spaces||[]).length);
   const act=S.members.filter(m=>m.role).sort((a,b)=>Object.keys(RO).indexOf(a.role)-Object.keys(RO).indexOf(b.role));
-  const spc=m=>m.role==='admin'?'<span style="color:var(--mut)">كل المساحات</span>':`<div class="spc">${sp.map(s=>`<label><input type="checkbox" data-msp="${esc(m.id)}" value="${esc(s.id)}" ${(m.spaces||[]).includes(s.id)?'checked':''}>${esc(wsName(s.id))}</label>`).join('')}</div>${m.role==='member'?`<button class="btn ghost sm" style="margin-top:6px" data-mlists="${esc(m.id)}">القوائم التي يراها (${(m.lists||[]).filter(l=>S.lists.some(x=>x.id===l)).length})</button>`:''}`;
+  const spc=m=>m.role==='admin'?'<span style="color:var(--mut)">كل المساحات</span>':`<div class="spc">${sp.map(s=>`<label><input type="checkbox" data-msp="${esc(m.id)}" value="${esc(s.id)}" ${(m.spaces||[]).includes(s.id)?'checked':''}>${esc(wsName(s.id))}</label>`).join('')}</div>${m.role==='member'||m.role==='manager'?`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn ghost sm" data-mlists="${esc(m.id)}">القوائم التي يراها (${(m.lists||[]).filter(l=>S.lists.some(x=>x.id===l)).length})</button>${m.role==='manager'?`<button class="btn ghost sm" data-mteam="${esc(m.id)}">فريقه (${(m.team||[]).filter(i=>mem(i)?.role==='member').length})</button>`:''}</div>`:''}`;
   c.innerHTML=`<div class="ph"><h1>الأعضاء والصلاحيات</h1></div>
   <div class="box" style="border-color:var(--teal)"><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><h2 style="margin:0;flex:1">إضافة موظف</h2><button class="btn" data-act="addUser">+ حساب جديد</button></div><p style="color:var(--mut);margin:8px 0 0">تنشئ للموظف اسم مستخدم وكلمة مرور، ثم ترسلهما له مع رابط البرنامج: <b dir="ltr">${esc(location.origin+location.pathname)}</b></p></div>
   ${pending.length?`<div class="box" style="border-color:#EF426F"><h2>بانتظار الموافقة (${pending.length})</h2>${pending.map(m=>`<div class="hit">${av(m.id)}<span class="sp">${esc(m.name)}<br><small style="color:var(--mut)" dir="ltr">${esc(loginOf(m))}</small></span><select data-prole="${esc(m.id)}" style="width:auto">${Object.entries(RO).filter(([k])=>k!=='admin').map(([k,n])=>`<option value="${k}" ${k==='member'?'selected':''}>${n}</option>`).join('')}</select><div class="spc">${sp.map(s=>`<label><input type="checkbox" data-psp="${esc(m.id)}" value="${esc(s.id)}">${esc(wsName(s.id))}</label>`).join('')}</div><button class="btn sm" data-approve="${esc(m.id)}">قبول</button><button class="btn ghost sm" data-reject="${esc(m.id)}">رفض</button></div>`).join('')}</div>`:''}
   <div class="box"><h2>الأعضاء (${act.length})</h2><div class="scroll"><table class="stack"><thead><tr><th>العضو</th><th>الدور</th><th>المساحات</th><th></th></tr></thead><tbody>${act.map(m=>{const me=m.id===S.me;return `<tr><td><span style="display:flex;gap:8px;align-items:center">${av(m.id)}<span>${esc(m.name)}<br><small style="color:var(--mut)" dir="ltr">${esc(loginOf(m))}</small></span></span></td><td>${me?'مدير النظام (أنت)':`<select data-role="${esc(m.id)}">${Object.entries(RO).map(([k,n])=>`<option value="${k}" ${m.role===k?'selected':''}>${n}</option>`).join('')}</select>`}</td><td>${spc(m)}</td><td><div style="display:flex;gap:6px;flex-wrap:wrap">${me?'':`<button class="btn ghost sm" data-setpw="${esc(m.id)}">كلمة المرور</button><button class="btn ghost sm" data-stop="${esc(m.id)}">إيقاف</button><button class="btn ghost sm" data-deluser="${esc(m.id)}" style="color:var(--red)">حذف</button>`}</div></td></tr>`}).join('')}</tbody></table></div></div>
   ${stopped.length?`<div class="box"><h2>حسابات موقوفة (${stopped.length})</h2>${stopped.map(m=>`<div class="hit">${av(m.id)}<span class="sp">${esc(m.name)}</span><button class="btn sm" data-resume="${esc(m.id)}">إعادة تفعيل كعضو</button></div>`).join('')}</div>`:''}
   <div class="box"><h2>ماذا يستطيع كل دور؟</h2><div class="scroll"><table><tbody>
-  <tr><td><b>مدير النظام</b></td><td>كل شيء: المساحات والقوائم والأعضاء والأدوار، وكل المهام.</td></tr>
-  <tr><td><b>مشرف</b></td><td>في مساحاته: يدير القوائم، وينشئ المهام ويسندها للأعضاء، ويعدّلها ويحذفها، ويتابع تقدّم الجميع.</td></tr>
+  <tr><td><b>مدير النظام</b></td><td>كل شيء: المساحات والقوائم والأعضاء والأدوار، ويخصّص لكل مشرف قوائمه وفريقه، ويرى كل المهام.</td></tr>
+  <tr><td><b>مشرف</b></td><td>يرى القوائم الرئيسية التي تخصّصها له فقط. ينشئ داخلها قوائم فرعية ويديرها، وينشئ المهام ويسندها لأعضاء فريقه فقط، ويتابع تقدّمهم. لا ينشئ قوائم رئيسية.</td></tr>
   <tr><td><b>عضو</b></td><td>يرى فقط المهام المسندة إليه، والقوائم التي تخصّصها له. يغيّر حالتها، ويُنجز مهامها الفرعية، ويعلّق. لا ينشئ مهاماً ولا يعدّل تفاصيلها، ولا يرى مهام زملائه ولا «نظرة عامة».</td></tr>
   <tr><td><b>مشاهد</b></td><td>يرى كل مهام مساحاته و«نظرة عامة» دون تعديل أو تعليق (مناسب للمتابعة الإدارية).</td></tr></tbody></table></div><p style="color:var(--mut);font-size:14px;margin:10px 0 0">هذه الصلاحيات مفروضة في قاعدة البيانات نفسها، وليس في الواجهة فقط.</p></div>`;
 }
@@ -551,7 +566,7 @@ function renderPanel(){
   <span>الأولوية</span><select data-k="priority" ${fdis}>${PR.map(x=>`<option value="${x.k}" ${prO(t.priority).k===x.k?'selected':''}>${x.n}</option>`).join('')}</select>
   <span>البدء</span><input type="date" data-k="start" value="${esc(t.start||'')}" ${fdis}>
   <span>الاستحقاق</span><input type="date" data-k="due" value="${esc(t.due||'')}" ${fdis}>
-  <span>القائمة</span><select data-k="list" ${fdis}>${listsOf(t.space).map(l=>`<option value="${esc(l.id)}" ${t.list===l.id?'selected':''}>${esc(l.name)}</option>`).join('')}</select>
+  <span>القائمة</span><select data-k="list" ${fdis}>${[...new Set([...taskLists(t.space).map(l=>l.id),t.list])].map(id=>`<option value="${esc(id)}" ${t.list===id?'selected':''}>${esc(listName(id)||'—')}</option>`).join('')}</select>
   <span>المكلّفون</span><div class="as">${ppl.map(i=>`<button class="ac ${(t.assignees||[]).includes(i)?'on':''}" data-asg="${esc(i)}" ${fdis}>${av(i)}${esc(nm(i))}</button>`).join('')||(full?'<small>لا أعضاء في هذه المساحة</small>':'<small>—</small>')}</div>
   <span>أسندها</span><div style="display:flex;gap:8px;align-items:center">${t.createdBy?av(t.createdBy)+esc(nm(t.createdBy)):'—'}</div>
   </div>
@@ -596,7 +611,7 @@ function newTask(status){
   let sid=sp.find(s=>s.id===S.ws)?.id||sp[0].id,sel=new Set();
   const draw=f=>{
     const ls=listsOf(sid),ppl=assignable(sid,S.me);
-    f.querySelector('#nl').innerHTML=ls.map(l=>`<option value="${esc(l.id)}" ${l.id===S.list?'selected':''}>${esc(l.name)}</option>`).join('')||'<option value="">— لا قوائم —</option>';
+    f.querySelector('#nl').innerHTML=taskLists(sid).map(l=>`<option value="${esc(l.id)}" ${l.id===S.list?'selected':''}>${esc(listName(l.id))}</option>`).join('')||'<option value="">— لا قوائم —</option>';
     f.querySelector('#na').innerHTML=ppl.map(i=>`<button type="button" class="ac ${sel.has(i)?'on':''}" data-nasg="${esc(i)}">${av(i)}${esc(nm(i))}</button>`).join('')||'<small>أضف أعضاء لهذه المساحة أولاً</small>';
   };
   modal(`<h2>مهمة جديدة</h2>
@@ -621,16 +636,20 @@ function addSpace(){
   modal(`<h2>مساحة عمل جديدة</h2><label>الاسم<input name="name" required></label><label>اللون<select name="color">${SPC.map((c,i)=>`<option value="${c}">${['تركوازي نقش','كحلي','بنفسجي رؤية','وردي','أزرق مخضر','عسلي','وردي داكن','أخضر'][i]}</option>`).join('')}</select></label><div class="acts"><button type="button" class="btn ghost" data-act="mclose">إلغاء</button><button class="btn">إضافة</button></div>`,
   async fd=>{const n=(fd.get('name')||'').trim();if(!n)return false;if(!await check(sb.from('spaces').insert({id:uid(),name:n,color:fd.get('color'),ord:S.spaces.length+1}).select('id'),'أُضيفت المساحة'))return false;refetch('spaces')});
 }
-function addList(sid){
-  modal(`<h2>قائمة جديدة في ${esc(spaceOf(sid)?.name)}</h2><label>اسم القائمة<input name="name" required placeholder="مثال: المتطوعون"></label><div class="acts"><button type="button" class="btn ghost" data-act="mclose">إلغاء</button><button class="btn">إضافة</button></div>`,
-  async fd=>{const n=(fd.get('name')||'').trim();if(!n)return false;if(!await check(sb.from('lists').insert({id:uid(),space:sid,name:n,ord:listsOf(sid).length+1}).select('id')))return false;refetch('lists')});
+function addList(sid,parent){
+  const pn=parent?S.lists.find(l=>l.id===parent)?.name:'';
+  modal(`<h2>${parent?'قائمة فرعية في «'+esc(pn)+'»':'قائمة رئيسية جديدة في '+esc(spaceOf(sid)?.name)}</h2><label>اسم القائمة<input name="name" required placeholder="${parent?'مثال: فريق التوزيع':'مثال: المشاريع'}"></label><div class="acts"><button type="button" class="btn ghost" data-act="mclose">إلغاء</button><button class="btn">إضافة</button></div>`,
+  async fd=>{const n=(fd.get('name')||'').trim();if(!n)return false;
+    const row={id:uid(),space:sid,name:n,ord:(parent?subsOf(parent):mainsOf(sid)).length+1,created_by:S.me};if(parent)row.parent=parent;
+    const {error}=await sb.from('lists').insert(row);if(error){toast('تعذّر إنشاء القائمة — تحقّق من صلاحياتك');return false}
+    toast('أُنشئت القائمة');refetch('lists')});
 }
 function manage(sid){
-  const s=spaceOf(sid),ls=listsOf(sid);
+  const s=spaceOf(sid),ls=isAdmin()?mainsOf(sid).flatMap(l=>[l,...subsOf(l.id)]):listsOf(sid).filter(l=>l.parent&&myLists().includes(l.parent));
   modal(`<h2>إدارة ${esc(s.name)}</h2>
   ${isAdmin()?`<label>اسم المساحة<input name="sname" value="${esc(s.name)}"></label>`:''}
   <label>القوائم (عدّل الأسماء مباشرة)</label>
-  ${ls.map(l=>`<div style="display:flex;gap:8px"><input name="l_${esc(l.id)}" value="${esc(l.name)}"><button type="button" class="btn ghost sm" data-dlist="${esc(l.id)}">حذف</button></div>`).join('')||'<small>لا قوائم</small>'}
+  ${ls.map(l=>`<div style="display:flex;gap:8px;align-items:center${l.parent?';padding-inline-start:24px':''}">${l.parent?'↳':''}<input name="l_${esc(l.id)}" value="${esc(l.name)}"><button type="button" class="btn ghost sm" data-dlist="${esc(l.id)}">حذف</button></div>`).join('')||'<small>لا قوائم</small>'}
   <div class="acts">${isAdmin()&&!['naqsh','roya'].includes(sid)?'<button type="button" class="btn danger sm" data-dspace="'+esc(sid)+'">حذف المساحة</button>':''}<span style="flex:1"></span><button type="button" class="btn ghost" data-act="mclose">إغلاق</button><button class="btn">حفظ</button></div>`,
   async fd=>{
     if(isAdmin()){const n=(fd.get('sname')||'').trim();if(n&&n!==s.name)await check(sb.from('spaces').update({name:n}).eq('id',sid).select('id'))}
@@ -653,7 +672,7 @@ function addUser(){
   <div class="r2"><label>اسم المستخدم (إنجليزي)<input name="login" dir="ltr" required placeholder="ahmad.ali" autocapitalize="none" spellcheck="false"></label><label>كلمة المرور<span style="display:flex;gap:6px">${pwField('pw',genPw())}<button type="button" class="btn ghost sm" data-gen title="توليد كلمة مرور">↻</button></span></label></div>
   <label>الدور<select name="role">${Object.entries(RO).map(([k,n])=>`<option value="${k}" ${k==='member'?'selected':''}>${n}</option>`).join('')}</select></label>
   <label>يعمل في</label><div class="spc">${sp.map(s=>`<label><input type="checkbox" name="sp" value="${esc(s.id)}" ${s.id===S.ws?'checked':''}>${esc(s.name)}</label>`).join('')}</div>
-  <div id="nuLists"><label>القوائم التي يراها (للعضو فقط)</label>${listBoxes('ls',sp.map(s=>s.id),[])}</div>
+  <div id="nuLists"><label>القوائم التي يراها (للعضو والمشرف)</label>${listBoxes('ls',sp.map(s=>s.id),[])}</div>
   <div class="acts"><button type="button" class="btn ghost" data-act="mclose">إلغاء</button><button class="btn">إنشاء الحساب</button></div>`,
   async fd=>{
     const name=(fd.get('name')||'').trim(),login=(fd.get('login')||'').trim().toLowerCase(),pw=fd.get('pw')||'',role=fd.get('role'),sps=fd.getAll('sp');
@@ -663,18 +682,25 @@ function addUser(){
     if(role!=='admin'&&!sps.length){toast('اختر نقش أو رؤية على الأقل');return false}
     const {data:nid,error}=await sb.rpc('admin_create_user',{p_login:login,p_password:pw,p_name:name,p_role:role,p_spaces:sps});
     if(error){toast(error.message||'تعذّر إنشاء الحساب');return false}
-    const lsSel=fd.getAll('ls').filter(l=>sps.includes(S.lists.find(x=>x.id===l)?.space));
-    if(role==='member'&&lsSel.length&&nid)await sb.from('members').update({lists:lsSel}).eq('id',nid);
+    let lsSel=fd.getAll('ls').filter(l=>sps.includes(S.lists.find(x=>x.id===l)?.space));
+    if(role==='manager')lsSel=lsSel.filter(l=>!parentOf(l));
+    if(['member','manager'].includes(role)&&lsSel.length&&nid)await sb.from('members').update({lists:lsSel}).eq('id',nid);
     refetch('members');setTimeout(()=>credBox(name,login,pw),50);
   });
   $('#mform [data-gen]').onclick=()=>{$('#mform [name=pw]').value=genPw()};
-  const rs=$('#mform [name=role]'),nl=$('#nuLists');rs.onchange=()=>{nl.hidden=rs.value!=='member'};
+  const rs=$('#mform [name=role]'),nl=$('#nuLists');rs.onchange=()=>{nl.hidden=!['member','manager'].includes(rs.value)};
 }
-const listBoxes=(name,spaceIds,sel)=>{const g=S.spaces.filter(s=>spaceIds.includes(s.id)).sort((a,b)=>(a.ord||0)-(b.ord||0));return g.map(s=>`<div style="margin:6px 0"><b style="font-size:14px">${esc(s.name)}</b><div class="spc" style="margin-top:4px">${listsOf(s.id).map(l=>`<label><input type="checkbox" name="${name}" value="${esc(l.id)}" ${sel.includes(l.id)?'checked':''}>${esc(l.name)}</label>`).join('')||'<small>لا قوائم</small>'}</div></div>`).join('')||'<small>اختر مساحة للعضو أولاً</small>'};
+const listBoxes=(name,spaceIds,sel,mainOnly)=>{const g=S.spaces.filter(s=>spaceIds.includes(s.id)).sort((a,b)=>(a.ord||0)-(b.ord||0));return g.map(s=>`<div style="margin:6px 0"><b style="font-size:14px">${esc(s.name)}</b><div class="spc" style="margin-top:4px">${(mainOnly?mainsOf(s.id):mainsOf(s.id).flatMap(l=>[l,...subsOf(l.id)])).map(l=>`<label><input type="checkbox" name="${name}" value="${esc(l.id)}" ${sel.includes(l.id)?'checked':''}>${esc(listName(l.id))}</label>`).join('')||'<small>لا قوائم</small>'}</div></div>`).join('')||'<small>اختر مساحة للعضو أولاً</small>'};
 function memberLists(id){
   const m=mem(id);if(!m)return;
-  modal(`<h2>القوائم التي يراها ${esc(m.name)}</h2><p style="margin:0;color:var(--mut)">يرى العضو هذه القوائم فقط في القائمة الجانبية. المهام المسندة إليه تظهر له دائماً في «مهامي» حتى لو كانت في قائمة غير محددة هنا.</p>${listBoxes('ls',m.spaces||[],m.lists||[])}<div class="acts"><button type="button" class="btn ghost" data-act="mclose">إلغاء</button><button class="btn">حفظ</button></div>`,
+  modal(`<h2>القوائم التي يراها ${esc(m.name)}</h2><p style="margin:0;color:var(--mut)">${m.role==='manager'?'القوائم الرئيسية التي يشرف عليها. يرى مهامها، وينشئ داخلها قوائم فرعية ومهاماً لفريقه.':'يرى العضو هذه القوائم فقط في القائمة الجانبية. المهام المسندة إليه تظهر له دائماً في «مهامي» حتى لو كانت في قائمة غير محددة هنا.'}</p>${listBoxes('ls',m.spaces||[],m.lists||[],m.role==='manager')}<div class="acts"><button type="button" class="btn ghost" data-act="mclose">إلغاء</button><button class="btn">حفظ</button></div>`,
   async fd=>{const ok=await memUpd(id,{lists:fd.getAll('ls')},'حُفظت القوائم');if(!ok)return false});
+}
+function managerTeam(id){
+  const m=mem(id);if(!m)return;
+  const cand=S.members.filter(x=>x.role==='member'&&(x.spaces||[]).some(sp=>(m.spaces||[]).includes(sp)));
+  modal(`<h2>فريق ${esc(m.name)}</h2><p style="margin:0;color:var(--mut)">الأعضاء الذين يستطيع هذا المشرف إسناد المهام إليهم ومتابعتهم. يمكن أن يكون العضو في فريق أكثر من مشرف.</p><div class="spc">${cand.map(x=>`<label><input type="checkbox" name="tm" value="${esc(x.id)}" ${(m.team||[]).includes(x.id)?'checked':''}>${esc(x.name)}</label>`).join('')||'<small>لا أعضاء في مساحات هذا المشرف بعد</small>'}</div><div class="acts"><button type="button" class="btn ghost" data-act="mclose">إلغاء</button><button class="btn">حفظ</button></div>`,
+  async fd=>{const ok=await memUpd(id,{team:fd.getAll('tm')},'حُفظ الفريق');if(!ok)return false});
 }
 function setPw(id){
   const m=mem(id);
@@ -721,11 +747,12 @@ document.addEventListener('click',async e=>{
   if(el=e.target.closest('[data-approve]')){const id=el.dataset.approve,r=$(`[data-prole="${id}"]`).value,sp=[...document.querySelectorAll(`[data-psp="${id}"]:checked`)].map(x=>x.value);if(!sp.length){toast('اختر مساحة واحدة على الأقل (نقش أو رؤية)');return}memUpd(id,{role:r,spaces:sp},'تم قبول العضو');return}
   if(el=e.target.closest('[data-reject]')){const id=el.dataset.reject;confirmBox('رفض طلب '+nm(id)+' وحذفه من القائمة؟',()=>check(sb.from('members').delete().eq('id',id).select('id'),'حُذف الطلب').then(()=>refetch('members')),'نعم، ارفض');return}
   if(el=e.target.closest('[data-stop]')){const id=el.dataset.stop;confirmBox('إيقاف حساب '+nm(id)+'؟ لن يستطيع الدخول حتى تعيد تفعيله.',()=>memUpd(id,{role:null,spaces:mem(id)?.spaces?.length?mem(id).spaces:['naqsh']},'أُوقف الحساب'),'نعم، أوقفه');return}
+  if(el=e.target.closest('[data-mteam]')){managerTeam(el.dataset.mteam);return}
   if(el=e.target.closest('[data-mlists]')){memberLists(el.dataset.mlists);return}
   if(el=e.target.closest('[data-setpw]')){setPw(el.dataset.setpw);return}
   if(el=e.target.closest('[data-deluser]')){const id=el.dataset.deluser;confirmBox('حذف حساب '+nm(id)+' نهائياً؟ تبقى مهامه وتعليقاته، لكنه لن يستطيع الدخول.',async()=>{const {error}=await sb.rpc('admin_delete_user',{p_user:id});if(error)toast(error.message||'تعذّر الحذف');else{toast('حُذف الحساب');refetch('members');refetch('tasks')}},'نعم، احذف');return}
   if(el=e.target.closest('[data-resume]')){memUpd(el.dataset.resume,{role:'member'},'أُعيد تفعيل الحساب');return}
-  if(el=e.target.closest('[data-dlist]')){const id=el.dataset.dlist,n=S.tasks.filter(t=>t.list===id).length;if(n){toast(`لا يمكن حذف قائمة فيها ${n} مهام — انقلها أولاً`);return}if(await check(sb.from('lists').delete().eq('id',id).select('id'))){el.parentElement.remove();refetch('lists')}return}
+  if(el=e.target.closest('[data-dlist]')){const id=el.dataset.dlist,n=S.tasks.filter(t=>inList(t,id)).length;if(n){toast(`لا يمكن حذف قائمة فيها ${n} مهام — انقلها أولاً`);return}if(await check(sb.from('lists').delete().eq('id',id).select('id'))){el.parentElement.remove();refetch('lists')}return}
   if(el=e.target.closest('[data-dspace]')){const id=el.dataset.dspace;if(S.tasks.some(t=>t.space===id)||listsOf(id).length){toast('احذف قوائم المساحة ومهامها أولاً');return}if(await check(sb.from('spaces').delete().eq('id',id).select('id'))){closeModal();refetch('spaces');go('my')}return}
   if(el=e.target.closest('[data-act]')){
     const a=el.dataset.act;
@@ -733,7 +760,7 @@ document.addEventListener('click',async e=>{
     if(a==='close'){closePanel();return}
     if(a==='drawer'){$('#side').classList.toggle('on');$('#veil').classList.toggle('on',$('#side').classList.contains('on'));return}
     if(a==='addSpace'){addSpace();return}
-    if(a==='addList'){addList(el.dataset.sid);return}
+    if(a==='addList'){addList(el.dataset.sid,el.dataset.parent||null);return}
     if(a==='manage'){manage(el.dataset.sid);return}
     if(a==='account'){account();return}
     if(a==='addUser'){addUser();return}

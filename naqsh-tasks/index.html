@@ -320,7 +320,7 @@ const role=()=>mem(S.me)?.role||null;
 const isAdmin=()=>role()==='admin';
 const seesAll=()=>['admin','manager','viewer'].includes(role());
 const spaceOk=sid=>isAdmin()||(!!role()&&(mem(S.me)?.spaces||[]).includes(sid));
-const myLists=()=>mem(S.me)?.lists||[];
+const myLists=()=>[...new Set(mem(S.me)?.lists||[])];
 const canCreate=sid=>spaceOk(sid)&&(role()==='admin'||(role()==='manager'&&listsOf(sid).length>0));
 const mgrList=l=>myLists().includes(l)||myLists().includes(parentOf(l));
 const myMains=()=>myLists().filter(l=>!parentOf(l));
@@ -366,7 +366,7 @@ const nCmt=r=>({id:r.id,task:r.task,by:r.author,text:r.body,mentions:r.mentions|
 const KM={desc:'description',due:'due_date',start:'start_date'};
 const toRow=p=>{const o={};for(const [k,v] of Object.entries(p)){const c=KM[k]||k;o[c]=(c==='due_date'||c==='start_date')?(v||null):v}return o};
 const F={
-  members:async()=>{const {data,error}=await sb.from('members').select('*');if(error)throw error;S.members=data},
+  members:async()=>{const {data,error}=await sb.from('members').select('*');if(error)throw error;S.members=data.map(m=>({...m,lists:[...new Set(m.lists||[])]}))},
   spaces:async()=>{const {data,error}=await sb.from('spaces').select('*');if(error)throw error;S.spaces=data},
   lists:async()=>{const {data,error}=await sb.from('lists').select('*');if(error)throw error;S.lists=data},
   tasks:async()=>{const {data,error}=await sb.from('tasks').select('*');if(error)throw error;S.tasks=data.map(nTask)},
@@ -753,7 +753,7 @@ function viewTeams(c){
   ${free.length?`<div class="box" style="border-color:#EF426F"><h2>أعضاء بلا فريق (${free.length})</h2><div style="display:grid;gap:8px">${free.map(m=>`<div class="hit">${av(m.id)}<span class="sp">${esc(m.name)}</span><button class="btn sm" data-tmove="${esc(m.id)}" data-main="">أضف إلى فريق</button></div>`).join('')}</div></div>`:''}
   ${idleSup.length?`<div class="box"><h2>مشرفون بلا فريق (${idleSup.length})</h2><p style="margin:0 0 8px;color:var(--mut)">عيّنهم على فريق من زر «تغيير المشرف».</p>${idleSup.map(m=>`<span style="display:inline-flex;gap:6px;align-items:center;margin-inline-end:12px">${av(m.id)}${esc(m.name)}</span>`).join('')}</div>`:''}`;
 }
-async function setLists(id,lists){const {error}=await sb.from('members').update({lists}).eq('id',id);if(error){toast('تعذّر الحفظ');return false}return true}
+async function setLists(id,lists){lists=[...new Set(lists)];const {error}=await sb.from('members').update({lists}).eq('id',id);if(error){toast('تعذّر الحفظ');return false}return true}
 function teamSup(lid){
   const l=S.lists.find(x=>x.id===lid);if(!l)return;
   const cand=S.members.filter(m=>m.role==='manager'&&(m.spaces||[]).includes(l.space));

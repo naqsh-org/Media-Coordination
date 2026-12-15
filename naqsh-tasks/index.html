@@ -128,6 +128,7 @@ main{display:flex;flex-direction:column;min-width:0}
 .lbox small{display:block;text-align:center;color:#5a6f74;margin-top:6px}
 .me{width:100%;text-align:start;color:inherit;border-radius:10px}.me:hover{background:var(--sbh)}
 [hidden]{display:none!important}
+body:has(#login:not([hidden])) .bnav,body:has(#gate:not([hidden])) .bnav,body:has(.app[hidden]) .bnav{display:none!important}
 .pw{position:relative;display:block;flex:1}.pw input{padding-left:52px!important;padding-right:12px}
 .eye{position:absolute;top:0;bottom:0;left:2px;width:48px;display:grid;place-items:center;color:#5a6f74;border-radius:10px}
 .eye.on{color:#27767c}.eye.on svg path{stroke-dasharray:none}
@@ -399,7 +400,7 @@ async function start(u){
     if(!role()){showGate();subscribe();return}
     await Promise.all([F.spaces(),F.lists(),F.tasks(),F.notes(),F.team_requests()]);
   }catch(e){$('#content').innerHTML='<div class="empty">تعذّر الاتصال بقاعدة البيانات. تحقّق من الإنترنت ثم أعد فتح الصفحة.</div>';return}
-  S.loaded=true;subscribe();renderAll();
+  S.loaded=true;subscribe();renderAll();handleLink(location.search);pushSync();
 }
 let subd=false;
 function subscribe(){
@@ -430,10 +431,63 @@ function notify(t,kind,to,val){
   const ids=[...new Set(to)].filter(i=>i&&i!==S.me);if(!ids.length)return;
   sb.from('notes').insert(ids.map(i=>({to_user:i,from_user:S.me,task:t.id,title:t.title||'',space:t.space,kind,val:val??null}))).then(()=>{});
 }
+/* ---------- mobile push ---------- */
+const VAPID='BPqzPSd0w8q2CUTiA3SkUKdpwnrX8utmD6S3CaPOTcsw9fLyBRSlBGoZmhFhmk2TD4dmRN7s-IYOCt5wikj-kzM';
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const standalone=()=>navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
+let pushOn=false;
+function pushState(){
+  if(isIOS&&!standalone())return 'ios-install';
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window))return 'unsupported';
+  if(Notification.permission==='denied')return 'denied';
+  return pushOn?'on':'off';
+}
+const b64u=s=>{const p='='.repeat((4-s.length%4)%4),b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0))};
+async function pushSub(){try{const r=await navigator.serviceWorker.getRegistration();return r?await r.pushManager.getSubscription():null}catch(e){return null}}
+async function pushSync(){ // يربط الجهاز بالحساب الحالي إن كانت الإشعارات مفعّلة مسبقاً
+  if(!('serviceWorker' in navigator))return;
+  try{await navigator.serviceWorker.register('sw.js')}catch(e){return}
+  const s=await pushSub();pushOn=!!s&&Notification.permission==='granted';
+  if(pushOn){const j=s.toJSON();await sb.rpc('push_save',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_ua:navigator.userAgent})}
+  renderPushUI();
+}
+async function enablePush(){
+  const st=pushState();
+  if(st==='ios-install'){toast('على الآيفون: أضف البرنامج إلى الشاشة الرئيسية من زر المشاركة، ثم افتحه من الأيقونة وفعّل الإشعارات');return}
+  if(st==='unsupported'){toast('هذا المتصفح لا يدعم إشعارات الموبايل — استخدم Chrome على أندرويد أو أيقونة البرنامج على الآيفون');return}
+  if(st==='denied'){toast('الإشعارات محظورة لهذا الموقع — فعّلها من إعدادات المتصفح ثم حاول مجدداً');return}
+  try{
+    const perm=await Notification.requestPermission();
+    if(perm!=='granted'){toast('لم تُمنح الموافقة على الإشعارات');return}
+    const reg=await navigator.serviceWorker.register('sw.js');await navigator.serviceWorker.ready;
+    const s=(await reg.pushManager.getSubscription())||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(VAPID)});
+    const j=s.toJSON();
+    const {error}=await sb.rpc('push_save',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_ua:navigator.userAgent});
+    if(error){toast(error.message||'تعذّر تفعيل الإشعارات');return}
+    pushOn=true;renderPushUI();toast('فُعّلت إشعارات الموبايل على هذا الجهاز ✅');
+  }catch(e){toast('تعذّر تفعيل الإشعارات: '+(e.message||e))}
+}
+async function disablePush(){const s=await pushSub();if(s){await sb.rpc('push_remove',{p_endpoint:s.endpoint});try{await s.unsubscribe()}catch(e){}}pushOn=false;renderPushUI();toast('أُوقفت إشعارات الموبايل على هذا الجهاز')}
+async function pushLogout(){try{const s=await pushSub();if(s)await sb.rpc('push_remove',{p_endpoint:s.endpoint})}catch(e){}}
+function pushCard(){
+  const st=pushState();if(st==='on'||st==='unsupported')return '';
+  try{if(localStorage.getItem('nq_push_later')>Date.now())return ''}catch(e){}
+  const ios=st==='ios-install',den=st==='denied';
+  return `<div class="box" id="pushCard" style="border-color:var(--teal);display:flex;gap:14px;align-items:center;flex-wrap:wrap"><div style="font-size:30px">📲</div><div style="flex:1;min-width:220px"><b>إشعارات الموبايل</b><br><small style="color:var(--mut)">${ios?'على الآيفون: أضف البرنامج إلى الشاشة الرئيسية من زر المشاركة ⬆️ ← «إضافة إلى الشاشة الرئيسية»، ثم افتحه من الأيقونة واضغط «تفعيل».':den?'الإشعارات محظورة لهذا الموقع. فعّلها من إعدادات المتصفح ← إعدادات الموقع ← الإشعارات.':'فعّلها ليصلك تنبيه على هاتفك عند إسناد مهمة لك أو ذكرك في تعليق، حتى والبرنامج مغلق.'}</small></div>${ios||den?'':'<button class="btn" data-act="pushon">تفعيل الإشعارات</button>'}<button class="btn ghost sm" data-act="pushlater">لاحقاً</button></div>`;
+}
+function renderPushUI(){const c=$('#pushCard');if(c){const h=pushCard();if(h)c.outerHTML=h;else c.remove()}}
+function handleLink(search){
+  const q=new URLSearchParams(search||'');const tid=q.get('task'),g=q.get('go');
+  if(tid){const t=T(tid);if(t){if(t.space!==S.ws)switchWs(t.space);openTask(t.id)}else toast('المهمة غير متاحة لك')}
+  else if(g==='team')go('team');
+  if(tid||g)history.replaceState(null,'',location.pathname);
+}
+if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.nqOpen&&S.loaded)try{handleLink(new URL(e.data.nqOpen).search)}catch(_){}});
 function noteText(n){
   const b=nm(n.by),t='«'+(n.title||'مهمة')+'»';
   return ({assign:`${b} أسند إليك المهمة ${t}`,mention:`${b} ذكرك في تعليق على ${t}`,comment:`${b} علّق على ${t}`,status:`${b} غيّر حالة ${t} إلى «${stO(n.val).n}»`,due:`${b} غيّر موعد ${t} إلى ${n.val?fmtDue(n.val):'بلا موعد'}`,team:`${b} أضاف «${n.title||'عضواً'}» إلى قائمة «${n.val?listName(n.val):''}» — امنحه قوائمه الفرعية ومهامه`,
     teamreq:(()=>{const [a,l]=(n.val||'').split(':');return `${b} يطلب ${a==='add'?'إضافة':'إخراج'} «${n.title}» ${a==='add'?'إلى':'من'} فريق «${listName(l)}» — بانتظار موافقتك`})(),
+    test:'إشعار تجريبي — الإشعارات تعمل على هذا الجهاز ✅',
     teamdec:(()=>{const [a,l,o]=(n.val||'').split(':');return `${o==='ok'?'وافقت':'رفضت'} الإدارة على ${a==='add'?'إضافة':'إخراج'} «${n.title}» ${a==='add'?'إلى':'من'} فريق «${listName(l)}»`})()})[n.kind]||`${b} حدّث ${t}`;
 }
 function cleanNotes(){sb.from('notes').delete().eq('to_user',S.me).eq('read',true).lt('at',new Date(Date.now()-30*864e5).toISOString()).then(()=>{})}
@@ -445,7 +499,7 @@ function renderBell(){
   const box=$('#bellbox');if(!box.classList.contains('on'))return;
   const lt=S.tasks.filter(t=>spaceOk(t.space)&&(t.assignees||[]).includes(S.me)&&late(t));
   const ns=S.notes.filter(n=>spaceOk(n.space)).slice(0,60);
-  box.innerHTML=`<div class="bh"><b>الإشعارات</b>${u?'<button data-act="readall">تحديد الكل كمقروء</button>':''}</div>
+  box.innerHTML=`<div class="bh"><b>الإشعارات</b>${u?'<button data-act="readall">تحديد الكل كمقروء</button>':''}</div>${pushState()==='off'?'<button class="btn sm" data-act="pushon" style="margin:6px 12px 8px;width:calc(100% - 24px);justify-content:center">📲 تفعيل إشعارات الموبايل</button>':''}
   ${lt.length?`<div class="bl">مهامك المتأخرة (${lt.length})</div>${lt.map(t=>`<button class="ni" data-nt="${esc(t.id)}"><span class="av" style="--c:var(--red)">!</span><span><p>${esc(t.title)}</p><small>كان موعدها ${fmtDue(t.due)} · ${esc(wsName(t.space))}</small></span></button>`).join('')}`:''}
   ${ns.map(n=>`<button class="ni ${n.read?'':'un'}" data-note="${esc(n.id)}">${av(n.by)}<span style="flex:1"><p>${esc(noteText(n))}</p><small>${fmtTime(n.at)} · ${esc(wsName(n.space))}</small></span>${n.read?'':'<span class="ud"></span>'}</button>`).join('')||(lt.length?'':'<p style="padding:20px;text-align:center;color:var(--mut)">لا إشعارات بعد</p>')}`;
 }
@@ -475,7 +529,7 @@ function renderNav(){
     }
   }
   if(isAdmin()){const p=S.members.filter(m=>m.role===null&&!(m.spaces||[]).length).length;h+=`<div class="nh"><span>الإدارة</span></div><button class="nv ${S.view==='members'?'on':''}" data-go="members">الأعضاء والصلاحيات${p?`<span class="n" style="background:#EF426F">${p} جديد</span>`:''}</button><button class="nv" data-act="addSpace">+ مساحة عمل جديدة</button>`}
-  h+=`<button class="nv" data-act="logout" style="margin-top:14px;color:var(--sbm)">تسجيل الخروج</button><small style="display:block;text-align:center;color:var(--sbm);opacity:.6;margin-top:6px">الإصدار 1.1</small>`;
+  h+=`<button class="nv" data-act="logout" style="margin-top:14px;color:var(--sbm)">تسجيل الخروج</button><small style="display:block;text-align:center;color:var(--sbm);opacity:.6;margin-top:6px">الإصدار 1.2</small>`;
   $('#side').innerHTML=h;
 }
 function renderMain(){
@@ -499,7 +553,7 @@ function viewMy(c){
   const L=mine.filter(late),D=mine.filter(x=>x.due===t),W=mine.filter(x=>x.due>t&&x.due<=wk),Fu=mine.filter(x=>x.due>wk),N=mine.filter(x=>!x.due);
   const made=sortT(vis().filter(x=>x.createdBy===S.me&&!(x.assignees||[]).includes(S.me)&&x.status!=='done'));
   const doneW=vis().filter(x=>(x.assignees||[]).includes(S.me)&&x.status==='done'&&x.updatedAt>Date.now()-7*864e5).length;
-  c.innerHTML=`<div class="ph"><h1>مهامي</h1></div>
+  c.innerHTML=`<div class="ph"><h1>مهامي</h1></div>${pushCard()}
   <div class="kpis"><div class="kpi hot"><b>${mine.length}</b><span>مهمة مفتوحة مسندة لك</span></div><div class="kpi"><b style="color:${L.length?'var(--red)':'inherit'}">${L.length}</b><span>متأخرة</span></div><div class="kpi"><b>${D.length}</b><span>مستحقة اليوم</span></div><div class="kpi"><b>${doneW}</b><span>أنجزتها هذا الأسبوع</span></div></div>
   ${mine.length?[['متأخرة','#d93d42',L],['اليوم','#27767c',D],['خلال ٧ أيام','#2f74d0',W],['لاحقاً','#7d8b96',Fu],['بلا موعد','#94a3b8',N]].filter(g=>g[2].length).map(g=>grp(...g)).join(''):'<div class="empty">لا مهام مفتوحة مسندة لك. أحسنت!</div>'}
   ${made.length?grp('مهام أسندتها لغيري','#152d34',made):''}`;
@@ -859,7 +913,7 @@ function setPw(id){
   $('#mform [data-gen]').onclick=()=>{$('#mform [name=pw]').value=genPw()};
 }
 function account(){
-  modal(`<h2>حسابي</h2><p style="margin:0;color:var(--mut)">اسم المستخدم: <b dir="ltr">${esc(loginOf(mem(S.me)))}</b></p><label>الاسم الظاهر للزملاء<input name="name" value="${esc(nm(S.me))}"></label><label>كلمة مرور جديدة (اتركها فارغة إن لم ترد تغييرها)<span class="pw"><input name="pw" type="password" minlength="6" autocomplete="new-password" dir="ltr"><button type="button" class="eye" data-eye aria-label="إظهار كلمة المرور"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></span></label><div class="acts"><button type="button" class="btn ghost" data-act="mclose">إغلاق</button><button class="btn">حفظ</button></div>`,
+  modal(`<h2>حسابي</h2><p style="margin:0;color:var(--mut)">اسم المستخدم: <b dir="ltr">${esc(loginOf(mem(S.me)))}</b></p><label>الاسم الظاهر للزملاء<input name="name" value="${esc(nm(S.me))}"></label><label>كلمة مرور جديدة (اتركها فارغة إن لم ترد تغييرها)<span class="pw"><input name="pw" type="password" minlength="6" autocomplete="new-password" dir="ltr"><button type="button" class="eye" data-eye aria-label="إظهار كلمة المرور"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></span></label>${(()=>{const st=pushState();return `<div class="note" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:200px">📲 إشعارات الموبايل على هذا الجهاز: <b>${st==='on'?'مفعّلة ✅':st==='ios-install'?'أضف البرنامج للشاشة الرئيسية أولاً':st==='denied'?'محظورة من المتصفح':st==='unsupported'?'غير مدعومة في هذا المتصفح':'غير مفعّلة'}</b></span>${st==='on'?'<button type="button" class="btn ghost sm" data-act="pushtest">إشعار تجريبي</button><button type="button" class="btn ghost sm" data-act="pushoff">إيقاف</button>':st==='off'?'<button type="button" class="btn sm" data-act="pushon">تفعيل</button>':''}</div>`})()}<div class="acts"><button type="button" class="btn ghost" data-act="mclose">إغلاق</button><button class="btn">حفظ</button></div>`,
   async fd=>{
     const n=(fd.get('name')||'').trim(),pw=fd.get('pw')||'';
     if(n&&n!==nm(S.me)){const {error}=await sb.rpc('set_my_name',{n});if(error){toast('تعذّر حفظ الاسم');return false}refetch('members')}
@@ -926,7 +980,11 @@ document.addEventListener('click',async e=>{
     if(a==='manage'){manage(el.dataset.sid);return}
     if(a==='account'){account();return}
     if(a==='addUser'){addUser();return}
-    if(a==='logout'){await sb.auth.signOut();location.reload();return}
+    if(a==='logout'){await pushLogout();await sb.auth.signOut();location.reload();return}
+    if(a==='pushon'){enablePush();return}
+    if(a==='pushoff'){disablePush();closeModal&&closeModal();return}
+    if(a==='pushtest'){const {error}=await sb.rpc('push_test');toast(error?(error.message||'تعذّر'):'أُرسل إشعار تجريبي — يصل خلال ثوانٍ');return}
+    if(a==='pushlater'){try{localStorage.setItem('nq_push_later',String(Date.now()+3*864e5))}catch(e){}renderPushUI();return}
     if(a==='del'){const id=S.open;confirmBox('حذف هذه المهمة نهائياً؟',()=>delTask(id));return}
     if(a==='readall'){markRead(unread().map(n=>n.id));return}
     if(a==='cmt'){const ta=$('#panel [data-k="cmt"]'),txt=ta.value.trim(),t=T(S.open);if(!txt||!t)return;ta.value='';

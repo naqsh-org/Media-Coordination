@@ -436,8 +436,11 @@ const VAPID='BPqzPSd0w8q2CUTiA3SkUKdpwnrX8utmD6S3CaPOTcsw9fLyBRSlBGoZmhFhmk2TD4d
 const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const standalone=()=>navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
 let pushOn=false;
+const inApp=/FBAN|FBAV|FB_IAB|Instagram|WhatsApp|Telegram|Line\/|; wv\)/i.test(navigator.userAgent);
 function pushState(){
+  if(inApp)return 'inapp';
   if(isIOS&&!standalone())return 'ios-install';
+  if(isIOS&&!('PushManager' in window))return 'ios-old';
   if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window))return 'unsupported';
   if(Notification.permission==='denied')return 'denied';
   return pushOn?'on':'off';
@@ -451,29 +454,53 @@ async function pushSync(){ // يربط الجهاز بالحساب الحالي 
   if(pushOn){const j=s.toJSON();await sb.rpc('push_save',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_ua:navigator.userAgent})}
   renderPushUI();
 }
+function pushDiag(){
+  const ua=navigator.userAgent,dev=isIOS?'آيفون/آيباد':/Android/i.test(ua)?'أندرويد':'كمبيوتر';
+  const br=inApp?'متصفح داخل تطبيق':/EdgA?\//.test(ua)?'Edge':/SamsungBrowser/.test(ua)?'Samsung Internet':/CriOS|Chrome\//.test(ua)?'Chrome':/Firefox|FxiOS/.test(ua)?'Firefox':/Safari/.test(ua)?'Safari':'غير معروف';
+  const perm=('Notification' in window)?Notification.permission:'—';
+  return `${dev} · ${br} · ${standalone()?'من الأيقونة':'من المتصفح'} · الإذن: ${perm} · الخدمة: ${('serviceWorker' in navigator)&&navigator.serviceWorker.controller?'تعمل':'لم تبدأ'} · الإصدار 1.2`;
+}
+function pushHelp(st){
+  const and=/Android/i.test(navigator.userAgent);
+  const H={
+    inapp:['افتح الرابط في المتصفح','يبدو أنك فتحت البرنامج من داخل واتساب أو فيسبوك أو تيليغرام. هذه النوافذ لا تدعم الإشعارات.<br><br>اضغط ⋮ أو زر المشاركة في الأعلى، واختر <b>«فتح في Chrome»</b> (أو Safari على الآيفون)، ثم فعّل الإشعارات من هناك.'],
+    'ios-install':['أضف البرنامج إلى الشاشة الرئيسية أولاً','على الآيفون تعمل الإشعارات فقط من أيقونة البرنامج:<br>١. افتح الرابط في <b>Safari</b><br>٢. زر المشاركة ⬆️ ← <b>«إضافة إلى الشاشة الرئيسية»</b><br>٣. افتح البرنامج <b>من الأيقونة</b> وسجّل الدخول<br>٤. اضغط «تفعيل الإشعارات» ← «سماح»'],
+    'ios-old':['حدّث نظام الآيفون','إشعارات البرامج تحتاج <b>iOS 16.4 أو أحدث</b>.<br>الإعدادات ← عام ← تحديث البرنامج، ثم افتح البرنامج من الأيقونة وحاول مجدداً.'],
+    unsupported:['المتصفح لا يدعم الإشعارات',and?'افتح البرنامج في <b>Google Chrome</b> وحاول مجدداً.':'استخدم Chrome على أندرويد، أو أيقونة البرنامج على الآيفون.'],
+    denied:['الإشعارات محظورة لهذا البرنامج',isIOS?'افتح <b>الإعدادات</b> في الآيفون ← <b>الإشعارات</b> ← ابحث عن «نقش ورؤية» ← فعّل <b>السماح بالإشعارات</b>، ثم ارجع واضغط «تفعيل» مجدداً.':and?'في Chrome اضغط رمز <b>🔒 أو ⓘ</b> بجانب الرابط في الأعلى ← <b>الأذونات</b> ← <b>الإشعارات</b> ← <b>سماح</b>.<br>ثم أعد تحميل الصفحة واضغط «تفعيل».<br><br>إن فتحت البرنامج من الأيقونة: اضغط على الأيقونة مطولاً ← ⓘ معلومات التطبيق ← الإشعارات ← تفعيل.':'اضغط رمز القفل بجانب الرابط ← الإشعارات ← سماح، ثم أعد تحميل الصفحة.'],
+    'default':['لم تظهر نافذة السماح؟','بعض المتصفحات تُخفي نافذة السماح وتضع بدلها <b>رمز جرس صغيراً 🔕 في شريط العنوان</b>. اضغطه واختر <b>«سماح»</b>.<br><br>إن لم تجده: اضغط <b>🔒 أو ⓘ</b> بجانب الرابط ← الأذونات ← الإشعارات ← سماح، ثم اضغط «حاول مجدداً».'],
+    fail:['تعذّر إكمال التفعيل','أُعطيت الموافقة لكن لم يكتمل تسجيل الجهاز. تأكد من الإنترنت واضغط «حاول مجدداً». إن تكرر، أرسل لقطة شاشة من هذه النافذة لمدير النظام.']
+  }[st]||['تعذّر التفعيل',''];
+  modal(`<h2>📲 ${H[0]}</h2><div style="line-height:1.9">${H[1]}</div><small style="display:block;color:var(--mut);direction:rtl;background:var(--bg);border-radius:8px;padding:6px 10px">${esc(pushDiag())}${st==='fail'&&window.__pushErr?' · '+esc(window.__pushErr):''}</small>
+  <div class="acts"><button type="button" class="btn ghost" data-act="mclose">إغلاق</button>${['default','fail','denied'].includes(st)?'<button type="button" class="btn" data-act="pushon">حاول مجدداً</button>':''}</div>`,async()=>{});
+}
 async function enablePush(){
   const st=pushState();
-  if(st==='ios-install'){toast('على الآيفون: أضف البرنامج إلى الشاشة الرئيسية من زر المشاركة، ثم افتحه من الأيقونة وفعّل الإشعارات');return}
-  if(st==='unsupported'){toast('هذا المتصفح لا يدعم إشعارات الموبايل — استخدم Chrome على أندرويد أو أيقونة البرنامج على الآيفون');return}
-  if(st==='denied'){toast('الإشعارات محظورة لهذا الموقع — فعّلها من إعدادات المتصفح ثم حاول مجدداً');return}
+  if(st!=='off'&&st!=='on'){pushHelp(st);return}
+  let perm;
   try{
-    const perm=await Notification.requestPermission();
-    if(perm!=='granted'){toast('لم تُمنح الموافقة على الإشعارات');return}
+    // يجب طلب الإذن مباشرة بعد الضغط، قبل أي عملية أخرى
+    perm=await Promise.race([Notification.requestPermission(),new Promise(r=>setTimeout(()=>r('timeout'),12000))]);
+  }catch(e){perm=Notification.permission}
+  if(perm==='denied'){pushHelp('denied');return}
+  if(perm!=='granted'){pushHelp('default');return}
+  toast('جارٍ تفعيل الإشعارات…');
+  try{
     const reg=await navigator.serviceWorker.register('sw.js');await navigator.serviceWorker.ready;
-    const s=(await reg.pushManager.getSubscription())||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(VAPID)});
-    const j=s.toJSON();
+    const sub=(await reg.pushManager.getSubscription())||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(VAPID)});
+    const j=sub.toJSON();
     const {error}=await sb.rpc('push_save',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_ua:navigator.userAgent});
-    if(error){toast(error.message||'تعذّر تفعيل الإشعارات');return}
-    pushOn=true;renderPushUI();toast('فُعّلت إشعارات الموبايل على هذا الجهاز ✅');
-  }catch(e){toast('تعذّر تفعيل الإشعارات: '+(e.message||e))}
+    if(error)throw new Error(error.message||'push_save');
+    pushOn=true;closeModal();renderPushUI();renderBell();toast('فُعّلت إشعارات الموبايل على هذا الجهاز ✅ — جرّب «إشعار تجريبي» من «حسابي»');
+  }catch(e){window.__pushErr=String(e&&e.message||e).slice(0,120);pushHelp('fail')}
 }
 async function disablePush(){const s=await pushSub();if(s){await sb.rpc('push_remove',{p_endpoint:s.endpoint});try{await s.unsubscribe()}catch(e){}}pushOn=false;renderPushUI();toast('أُوقفت إشعارات الموبايل على هذا الجهاز')}
 async function pushLogout(){try{const s=await pushSub();if(s)await sb.rpc('push_remove',{p_endpoint:s.endpoint})}catch(e){}}
 function pushCard(){
-  const st=pushState();if(st==='on'||st==='unsupported')return '';
+  const st=pushState();if(st==='on')return '';
   try{if(localStorage.getItem('nq_push_later')>Date.now())return ''}catch(e){}
   const ios=st==='ios-install',den=st==='denied';
-  return `<div class="box" id="pushCard" style="border-color:var(--teal);display:flex;gap:14px;align-items:center;flex-wrap:wrap"><div style="font-size:30px">📲</div><div style="flex:1;min-width:220px"><b>إشعارات الموبايل</b><br><small style="color:var(--mut)">${ios?'على الآيفون: أضف البرنامج إلى الشاشة الرئيسية من زر المشاركة ⬆️ ← «إضافة إلى الشاشة الرئيسية»، ثم افتحه من الأيقونة واضغط «تفعيل».':den?'الإشعارات محظورة لهذا الموقع. فعّلها من إعدادات المتصفح ← إعدادات الموقع ← الإشعارات.':'فعّلها ليصلك تنبيه على هاتفك عند إسناد مهمة لك أو ذكرك في تعليق، حتى والبرنامج مغلق.'}</small></div>${ios||den?'':'<button class="btn" data-act="pushon">تفعيل الإشعارات</button>'}<button class="btn ghost sm" data-act="pushlater">لاحقاً</button></div>`;
+  return `<div class="box" id="pushCard" style="border-color:var(--teal);display:flex;gap:14px;align-items:center;flex-wrap:wrap"><div style="font-size:30px">📲</div><div style="flex:1;min-width:220px"><b>إشعارات الموبايل</b><br><small style="color:var(--mut)">${ios?'على الآيفون: أضف البرنامج إلى الشاشة الرئيسية من زر المشاركة ⬆️ ← «إضافة إلى الشاشة الرئيسية»، ثم افتحه من الأيقونة واضغط «تفعيل».':den?'الإشعارات محظورة لهذا الموقع. فعّلها من إعدادات المتصفح ← إعدادات الموقع ← الإشعارات.':'فعّلها ليصلك تنبيه على هاتفك عند إسناد مهمة لك أو ذكرك في تعليق، حتى والبرنامج مغلق.'}</small></div><button class="btn" data-act="pushon">${den?'كيف أسمح بها؟':st!=='off'?'كيف أفعّلها؟':'تفعيل الإشعارات'}</button><button class="btn ghost sm" data-act="pushlater">لاحقاً</button></div>`;
 }
 function renderPushUI(){const c=$('#pushCard');if(c){const h=pushCard();if(h)c.outerHTML=h;else c.remove()}}
 function handleLink(search){
@@ -499,7 +526,7 @@ function renderBell(){
   const box=$('#bellbox');if(!box.classList.contains('on'))return;
   const lt=S.tasks.filter(t=>spaceOk(t.space)&&(t.assignees||[]).includes(S.me)&&late(t));
   const ns=S.notes.filter(n=>spaceOk(n.space)).slice(0,60);
-  box.innerHTML=`<div class="bh"><b>الإشعارات</b>${u?'<button data-act="readall">تحديد الكل كمقروء</button>':''}</div>${pushState()==='off'?'<button class="btn sm" data-act="pushon" style="margin:6px 12px 8px;width:calc(100% - 24px);justify-content:center">📲 تفعيل إشعارات الموبايل</button>':''}
+  box.innerHTML=`<div class="bh"><b>الإشعارات</b>${u?'<button data-act="readall">تحديد الكل كمقروء</button>':''}</div>${pushState()!=='on'?'<button class="btn sm" data-act="pushon" style="margin:6px 12px 8px;width:calc(100% - 24px);justify-content:center">📲 تفعيل إشعارات الموبايل</button>':''}
   ${lt.length?`<div class="bl">مهامك المتأخرة (${lt.length})</div>${lt.map(t=>`<button class="ni" data-nt="${esc(t.id)}"><span class="av" style="--c:var(--red)">!</span><span><p>${esc(t.title)}</p><small>كان موعدها ${fmtDue(t.due)} · ${esc(wsName(t.space))}</small></span></button>`).join('')}`:''}
   ${ns.map(n=>`<button class="ni ${n.read?'':'un'}" data-note="${esc(n.id)}">${av(n.by)}<span style="flex:1"><p>${esc(noteText(n))}</p><small>${fmtTime(n.at)} · ${esc(wsName(n.space))}</small></span>${n.read?'':'<span class="ud"></span>'}</button>`).join('')||(lt.length?'':'<p style="padding:20px;text-align:center;color:var(--mut)">لا إشعارات بعد</p>')}`;
 }
@@ -913,7 +940,7 @@ function setPw(id){
   $('#mform [data-gen]').onclick=()=>{$('#mform [name=pw]').value=genPw()};
 }
 function account(){
-  modal(`<h2>حسابي</h2><p style="margin:0;color:var(--mut)">اسم المستخدم: <b dir="ltr">${esc(loginOf(mem(S.me)))}</b></p><label>الاسم الظاهر للزملاء<input name="name" value="${esc(nm(S.me))}"></label><label>كلمة مرور جديدة (اتركها فارغة إن لم ترد تغييرها)<span class="pw"><input name="pw" type="password" minlength="6" autocomplete="new-password" dir="ltr"><button type="button" class="eye" data-eye aria-label="إظهار كلمة المرور"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></span></label>${(()=>{const st=pushState();return `<div class="note" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:200px">📲 إشعارات الموبايل على هذا الجهاز: <b>${st==='on'?'مفعّلة ✅':st==='ios-install'?'أضف البرنامج للشاشة الرئيسية أولاً':st==='denied'?'محظورة من المتصفح':st==='unsupported'?'غير مدعومة في هذا المتصفح':'غير مفعّلة'}</b></span>${st==='on'?'<button type="button" class="btn ghost sm" data-act="pushtest">إشعار تجريبي</button><button type="button" class="btn ghost sm" data-act="pushoff">إيقاف</button>':st==='off'?'<button type="button" class="btn sm" data-act="pushon">تفعيل</button>':''}</div>`})()}<div class="acts"><button type="button" class="btn ghost" data-act="mclose">إغلاق</button><button class="btn">حفظ</button></div>`,
+  modal(`<h2>حسابي</h2><p style="margin:0;color:var(--mut)">اسم المستخدم: <b dir="ltr">${esc(loginOf(mem(S.me)))}</b></p><label>الاسم الظاهر للزملاء<input name="name" value="${esc(nm(S.me))}"></label><label>كلمة مرور جديدة (اتركها فارغة إن لم ترد تغييرها)<span class="pw"><input name="pw" type="password" minlength="6" autocomplete="new-password" dir="ltr"><button type="button" class="eye" data-eye aria-label="إظهار كلمة المرور"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></span></label>${(()=>{const st=pushState();return `<div class="note" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:200px">📲 إشعارات الموبايل على هذا الجهاز: <b>${st==='on'?'مفعّلة ✅':st==='ios-install'?'أضف البرنامج للشاشة الرئيسية أولاً':st==='inapp'?'افتح الرابط في المتصفح':st==='ios-old'?'تحتاج تحديث iOS':st==='denied'?'محظورة من المتصفح':st==='unsupported'?'غير مدعومة في هذا المتصفح':'غير مفعّلة'}</b></span>${st==='on'?'<button type="button" class="btn ghost sm" data-act="pushtest">إشعار تجريبي</button><button type="button" class="btn ghost sm" data-act="pushoff">إيقاف</button>':'<button type="button" class="btn sm" data-act="pushon">'+(st==='off'?'تفعيل':'كيف أفعّلها؟')+'</button>'}</div>`})()}<div class="acts"><button type="button" class="btn ghost" data-act="mclose">إغلاق</button><button class="btn">حفظ</button></div>`,
   async fd=>{
     const n=(fd.get('name')||'').trim(),pw=fd.get('pw')||'';
     if(n&&n!==nm(S.me)){const {error}=await sb.rpc('set_my_name',{n});if(error){toast('تعذّر حفظ الاسم');return false}refetch('members')}

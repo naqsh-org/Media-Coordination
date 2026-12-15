@@ -7,8 +7,8 @@ self.addEventListener('push', e => {
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : '' }; }
   e.waitUntil(self.registration.showNotification(d.title || 'مهام نقش ورؤية', {
     body: d.body || '',
-    icon: 'app-icon-192.png',
-    badge: 'badge-72.png',
+    icon: 'app-icon-v2-192.png',
+    badge: 'badge-v2-72.png',
     tag: d.tag || undefined,
     renotify: !!d.tag,
     dir: 'rtl',

@@ -326,6 +326,9 @@ const mgrList=l=>myLists().includes(l)||myLists().includes(parentOf(l));
 const myMains=()=>myLists().filter(l=>!parentOf(l));
 const mainSups=lid=>S.members.filter(x=>x.role==='manager'&&(x.lists||[]).includes(lid)).map(x=>x.id);
 const teamIds=()=>{const mm=myMains();return S.members.filter(x=>x.role==='member'&&(x.lists||[]).some(l=>mm.includes(l))).map(x=>x.id)};
+const mainMembers=lid=>S.members.filter(x=>x.role==='member'&&(x.lists||[]).includes(lid));
+const isNewIn=(m,lid)=>!(m.lists||[]).some(l=>parentOf(l)===lid);
+const adminNew=sid=>{const ms=mainsOf(sid).map(l=>l.id);return S.members.filter(m=>m.role==='member'&&(m.spaces||[]).includes(sid)&&(!(m.lists||[]).some(l=>ms.includes(l))||ms.some(l=>(m.lists||[]).includes(l)&&isNewIn(m,l)))).length};
 const newInTeam=()=>{const mm=myMains();return teamIds().filter(i=>!(mem(i).lists||[]).some(l=>mm.includes(parentOf(l))))};
 const canSub=pid=>isAdmin()||(role()==='manager'&&myLists().includes(pid)&&!parentOf(pid));
 const canFull=t=>role()==='admin'||(role()==='manager'&&spaceOk(t.space)&&(mgrList(t.list)||t.createdBy===S.me));
@@ -455,6 +458,7 @@ function renderNav(){
   h+=`<button class="me" data-act="account">${av(S.me)}<div>${esc(nm(S.me))}<small>${esc(r?RO[r]:'')} · حسابي</small></div></button>`;
   h+=`<button class="nv ${S.view==='my'?'on':''}" data-go="my">✓ مهامي${my?`<span class="n">${my}</span>`:''}</button>`;
   if(seesAll())h+=`<button class="nv ${S.view==='overview'?'on':''}" data-go="overview">▦ نظرة عامة</button>`;
+  if(r==='admin'){const nt=adminNew(S.ws);h+=`<button class="nv ${S.view==='team'?'on':''}" data-go="team">👥 الفرق${nt?`<span class="n" style="background:#EF426F">${nt} جديد</span>`:''}</button>`}
   if(r==='manager'){const nt=newInTeam().length;h+=`<button class="nv ${S.view==='team'?'on':''}" data-go="team">👥 فريقي${nt?`<span class="n" style="background:#EF426F">${nt} جديد</span>`:''}</button>`}
   if(ws){const s=ws,on=S.view==='space';
     h+=`<div class="nh"><span>القوائم</span>${canLists(s.id)?`<button data-act="addList" data-sid="${esc(s.id)}" aria-label="قائمة جديدة">+</button>`:''}</div>`;
@@ -475,10 +479,10 @@ function renderMain(){
   if(!spaces().length){c.innerHTML='<div class="empty">لا توجد مساحة عمل متاحة لك بعد. اطلب من مدير النظام منحك صلاحية على نقش أو رؤية.</div>';return}
   if(S.view==='members'&&!isAdmin())S.view='my';
   if(S.view==='overview'&&!seesAll())S.view='my';
-  if(S.view==='team'&&role()!=='manager')S.view='my';
+  if(S.view==='team'&&!['manager','admin'].includes(role()))S.view='my';
   const ob=document.querySelector('.bnav [data-go="overview"]');if(ob)ob.hidden=!seesAll();
   const cc=['admin','manager'].includes(role());$('#newT').hidden=!cc;const bp=document.querySelector('.bnav .plus');if(bp)bp.style.visibility=cc?'':'hidden';
-  ({my:viewMy,overview:viewOver,space:viewSpace,members:viewMembers,team:viewTeam}[S.view]||viewMy)(c);
+  ({my:viewMy,overview:viewOver,space:viewSpace,members:viewMembers,team:isAdmin()?viewTeams:viewTeam}[S.view]||viewMy)(c);
 }
 function row(t){
   const s=stO(t.status),p=prO(t.priority),sub=t.subtasks||[],dn=sub.filter(x=>x.done).length;
@@ -717,19 +721,81 @@ function memberMain(id){
     for(const l of sel.filter(l=>!cur.includes(l)))notify({id:null,title:m.name,space:S.lists.find(x=>x.id===l)?.space},'team',mainSups(l),l);
     toast('حُفظ');refetch('members')});
 }
-function teamLists(id){
+function teamLists(id,main){
   const m=mem(id);if(!m)return;
-  const shared=myMains().filter(l=>(m.lists||[]).includes(l));
+  const shared=isAdmin()?[main]:myMains().filter(l=>(m.lists||[]).includes(l));
   modal(`<h2>قوائم ${esc(m.name)}</h2><p style="margin:0;color:var(--mut)">القوائم التي يراها ضمن إشرافك. المهام التي تسندها إليه تظهر له دائماً في «مهامي».</p><div style="display:grid;gap:6px">${shared.map(mid=>`<b>${esc(listName(mid))}</b>${subsOf(mid).map(l=>`<label style="display:flex;gap:8px;align-items:center;padding-inline-start:24px"><input type="checkbox" name="tl" value="${esc(l.id)}" style="width:18px;height:18px" ${(m.lists||[]).includes(l.id)?'checked':''}>↳ ${esc(l.name)}</label>`).join('')||'<small style="padding-inline-start:24px">لا قوائم فرعية بعد — أنشئها من «+ قائمة فرعية» في القائمة الجانبية</small>'}`).join('')}</div><div class="acts"><button type="button" class="btn ghost" data-act="mclose">إلغاء</button><button class="btn">حفظ</button></div>`,
-  async fd=>{const {error}=await sb.rpc('manager_set_member_lists',{p_member:id,p_lists:fd.getAll('tl')});if(error){toast(error.message||'تعذّر الحفظ');return false}toast('حُفظت قوائم العضو');refetch('members')});
+  async fd=>{let ls=fd.getAll('tl');if(isAdmin()){const subs=subsOf(main).map(l=>l.id);ls=[...new Set([...(m.lists||[]).filter(l=>!subs.includes(l)),...ls])]}
+    const {error}=await sb.rpc('manager_set_member_lists',{p_member:id,p_lists:ls});if(error){toast(error.message||'تعذّر الحفظ');return false}toast('حُفظت قوائم العضو');refetch('members')});
+}
+function memberCard(m,lid,admin){
+  const ts=S.tasks.filter(t=>(t.assignees||[]).includes(m.id)),open=ts.filter(t=>t.status!=='done'),lt=open.filter(late);
+  const nl=(m.lists||[]).filter(l=>parentOf(l)===lid);
+  return `<div class="box" style="margin:0"><div style="display:flex;gap:10px;align-items:center;margin-bottom:8px">${av(m.id)}<div style="flex:1"><b>${esc(m.name)}</b><br><small style="color:var(--mut)">${open.length} مهمة مفتوحة${lt.length?` · <b style="color:var(--red)">${lt.length} متأخرة</b>`:''} · ${ts.length-open.length} منجزة</small></div></div>
+  <p style="margin:0 0 10px;font-size:14px;color:var(--mut)">القوائم الفرعية: ${nl.length?esc(nl.map(l=>S.lists.find(x=>x.id===l)?.name||'').join('، ')):'<b style="color:#EF426F">لم تُحدد بعد — عضو جديد</b>'}</p>
+  <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn ghost sm" data-tlists="${esc(m.id)}" data-main="${esc(lid)}">تحديد قوائمه</button><button class="btn sm" data-tnew="${esc(m.id)}">+ مهمة له</button>${admin?`<button class="btn ghost sm" data-tmove="${esc(m.id)}" data-main="${esc(lid)}">نقل / إخراج</button>`:''}</div></div>`;
+}
+function viewTeams(c){
+  const sid=S.ws,mains=mainsOf(sid),ms=mains.map(l=>l.id);
+  const inSp=S.members.filter(m=>(m.spaces||[]).includes(sid));
+  const free=inSp.filter(m=>m.role==='member'&&!(m.lists||[]).some(l=>ms.includes(l)));
+  const idleSup=inSp.filter(m=>m.role==='manager'&&!(m.lists||[]).some(l=>ms.includes(l)));
+  const tot=mains.reduce((a,l)=>a+mainMembers(l.id).length,0);
+  c.innerHTML=`<div class="ph"><h1>الفرق</h1><span class="sp"></span><small style="color:var(--mut)">${mains.length} فريق · ${tot} عضو · ${esc(spaceOf(sid)?.name||'')}</small></div>
+  <p style="color:var(--mut);margin:-6px 0 14px">كل قائمة رئيسية فريق: مشرفها يتابع أعضاءها. من هنا ترى كل الفرق، وتغيّر المشرف، وتضيف الأعضاء أو تنقلهم، وتمنحهم القوائم الفرعية وتسند لهم المهام.</p>
+  ${mains.map(l=>{const sups=mainSups(l.id),mm=mainMembers(l.id),tk=S.tasks.filter(t=>inList(t,l.id)),op=tk.filter(t=>t.status!=='done'),lt=op.filter(late),nw=mm.filter(m=>isNewIn(m,l.id)).length,sb2=subsOf(l.id);
+    return `<div class="box" style="border-inline-start:5px solid var(--teal)">
+    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:6px"><h2 style="margin:0;flex:1">${esc(l.name)} ${nw?`<span class="n" style="background:#EF426F;color:#fff;border-radius:99px;padding:1px 9px;font-size:13px">${nw} جديد</span>`:''}</h2>
+    <button class="btn ghost sm" data-tsup="${esc(l.id)}">تغيير المشرف</button><button class="btn sm" data-tadd="${esc(l.id)}">+ إضافة عضو</button></div>
+    <p style="margin:0 0 12px;font-size:14px;color:var(--mut)">المشرف: ${sups.length?sups.map(i=>`<span style="display:inline-flex;gap:6px;align-items:center;margin-inline-end:10px">${av(i)}<b style="color:var(--ink)">${esc(nm(i))}</b></span>`).join(''):'<b style="color:#EF426F">بلا مشرف — عيّن مشرفاً</b>'}<br>
+    ${mm.length} عضو · ${op.length} مهمة مفتوحة${lt.length?` · <b style="color:var(--red)">${lt.length} متأخرة</b>`:''} · القوائم الفرعية: ${sb2.length?esc(sb2.map(x=>x.name).join('، ')):'لا يوجد بعد'}</p>
+    ${mm.length?`<div class="two">${mm.map(m=>memberCard(m,l.id,true)).join('')}</div>`:'<div class="empty" style="padding:14px">لا أعضاء في هذا الفريق بعد — اضغط «+ إضافة عضو».</div>'}</div>`}).join('')||'<div class="empty">لا قوائم رئيسية في هذه المساحة. أنشئ قائمة رئيسية من «+» بجانب «القوائم» في القائمة الجانبية.</div>'}
+  ${free.length?`<div class="box" style="border-color:#EF426F"><h2>أعضاء بلا فريق (${free.length})</h2><div style="display:grid;gap:8px">${free.map(m=>`<div class="hit">${av(m.id)}<span class="sp">${esc(m.name)}</span><button class="btn sm" data-tmove="${esc(m.id)}" data-main="">أضف إلى فريق</button></div>`).join('')}</div></div>`:''}
+  ${idleSup.length?`<div class="box"><h2>مشرفون بلا فريق (${idleSup.length})</h2><p style="margin:0 0 8px;color:var(--mut)">عيّنهم على فريق من زر «تغيير المشرف».</p>${idleSup.map(m=>`<span style="display:inline-flex;gap:6px;align-items:center;margin-inline-end:12px">${av(m.id)}${esc(m.name)}</span>`).join('')}</div>`:''}`;
+}
+async function setLists(id,lists){const {error}=await sb.from('members').update({lists}).eq('id',id);if(error){toast('تعذّر الحفظ');return false}return true}
+function teamSup(lid){
+  const l=S.lists.find(x=>x.id===lid);if(!l)return;
+  const cand=S.members.filter(m=>m.role==='manager'&&(m.spaces||[]).includes(l.space));
+  modal(`<h2>مشرف فريق «${esc(l.name)}»</h2><p style="margin:0;color:var(--mut)">يمكن أن يكون للفريق أكثر من مشرف. عند تغيير المشرف ينتقل له الفريق كاملاً بمهامه وقوائمه، ويفقد المشرف السابق الوصول.</p>
+  <div class="spc">${cand.map(m=>`<label><input type="checkbox" name="sup" value="${esc(m.id)}" ${(m.lists||[]).includes(lid)?'checked':''}>${esc(m.name)}</label>`).join('')||'<small>لا مشرفين في هذه المساحة — أنشئ حساباً بدور «مشرف» من «الأعضاء والصلاحيات»</small>'}</div>
+  <div class="acts"><button type="button" class="btn ghost" data-act="mclose">إلغاء</button><button class="btn">حفظ</button></div>`,
+  async fd=>{const sel=fd.getAll('sup');
+    for(const m of cand){const has=(m.lists||[]).includes(lid),want=sel.includes(m.id);if(has===want)continue;
+      if(!await setLists(m.id,want?[...(m.lists||[]),lid]:(m.lists||[]).filter(x=>x!==lid)))return false;
+      if(want)notify({id:null,title:l.name,space:l.space},'team',[m.id],lid)}
+    toast('حُفظ مشرف الفريق');refetch('members')});
+}
+function teamAdd(lid){
+  const l=S.lists.find(x=>x.id===lid);if(!l)return;
+  const cand=S.members.filter(m=>m.role==='member'&&(m.spaces||[]).includes(l.space)&&!(m.lists||[]).includes(lid));
+  modal(`<h2>إضافة أعضاء إلى «${esc(l.name)}»</h2><p style="margin:0;color:var(--mut)">ينضم العضو إلى فريق هذه القائمة، ويصل لمشرفها إشعار ليمنحه القوائم الفرعية ومهامه. لإضافة شخص جديد أنشئ حسابه أولاً من «الأعضاء والصلاحيات».</p>
+  <div class="spc">${cand.map(m=>`<label><input type="checkbox" name="am" value="${esc(m.id)}">${esc(m.name)}</label>`).join('')||'<small>كل أعضاء المساحة في هذا الفريق</small>'}</div>
+  <div class="acts"><button type="button" class="btn ghost" data-act="mclose">إلغاء</button><button class="btn">إضافة</button></div>`,
+  async fd=>{for(const id of fd.getAll('am')){const m=mem(id);if(!await setLists(id,[...(m.lists||[]),lid]))return false;notify({id:null,title:m.name,space:l.space},'team',mainSups(lid),lid)}
+    toast('أُضيف الأعضاء');refetch('members')});
+}
+function teamMove(id,from){
+  const m=mem(id);if(!m)return;
+  const sp=from?S.lists.find(x=>x.id===from)?.space:S.ws,opts=mainsOf(sp).filter(l=>l.id!==from);
+  modal(`<h2>${from?'نقل':'إضافة'} ${esc(m.name)}</h2><p style="margin:0;color:var(--mut)">${from?'عند النقل تُزال منه القوائم الفرعية للفريق الحالي، وتبقى مهامه المسندة إليه كما هي.':'اختر الفريق الذي ينضم إليه.'}</p>
+  <div style="display:grid;gap:6px">${opts.map((l,i)=>`<label style="display:flex;gap:8px;align-items:center"><input type="radio" name="to" value="${esc(l.id)}" ${i?'':'checked'} style="width:18px;height:18px">${esc(l.name)} <small style="color:var(--mut)">— ${esc(mainSups(l.id).map(nm).join('، ')||'بلا مشرف')}</small></label>`).join('')}
+  ${from?`<label style="display:flex;gap:8px;align-items:center;color:var(--red)"><input type="radio" name="to" value="" ${opts.length?'':'checked'} style="width:18px;height:18px">إخراجه من الفريق فقط</label>`:''}</div>
+  <div class="acts"><button type="button" class="btn ghost" data-act="mclose">إلغاء</button><button class="btn">حفظ</button></div>`,
+  async fd=>{const to=fd.get('to')||'';const drop=from?[from,...subsOf(from).map(l=>l.id)]:[];
+    let ls=(m.lists||[]).filter(l=>!drop.includes(l));if(to&&!ls.includes(to))ls.push(to);
+    if(!await setLists(id,ls))return false;
+    if(to)notify({id:null,title:m.name,space:sp},'team',mainSups(to),to);
+    toast(to?'نُقل العضو':'أُخرج العضو من الفريق');refetch('members')});
 }
 function viewTeam(c){
-  const team=teamIds().map(mem).filter(Boolean),mm=myMains();
-  c.innerHTML=`<div class="ph"><h1>فريقي</h1><span class="sp"></span></div>
-  ${team.length?`<div class="two">${team.map(m=>{const ts=S.tasks.filter(t=>(t.assignees||[]).includes(m.id)),open=ts.filter(t=>t.status!=='done'),lt=open.filter(late),nl=(m.lists||[]).filter(l=>mm.includes(parentOf(l))),mains=(m.lists||[]).filter(l=>mm.includes(l));
-    return `<div class="box"><div style="display:flex;gap:10px;align-items:center;margin-bottom:10px">${av(m.id)}<div style="flex:1"><b>${esc(m.name)}</b><br><small style="color:var(--mut)">${open.length} مهمة مفتوحة${lt.length?` · <b style="color:var(--red)">${lt.length} متأخرة</b>`:''} · ${ts.length-open.length} منجزة</small></div></div>
-    <p style="margin:0 0 10px;font-size:14px;color:var(--mut)">ضمن: ${esc(mains.map(listName).join('، '))}<br>القوائم الفرعية: ${nl.length?esc(nl.map(l=>S.lists.find(x=>x.id===l)?.name||'').join('، ')):'<b style="color:#EF426F">لم تُحدد بعد — عضو جديد</b>'}</p>
-    <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn ghost sm" data-tlists="${esc(m.id)}">تحديد قوائمه</button><button class="btn sm" data-tnew="${esc(m.id)}">+ مهمة له</button></div></div>`}).join('')}</div>`:'<div class="empty">لا أعضاء في قوائمك الرئيسية بعد. حين يضيف المدير عضواً إلى إحدى قوائمك يصلك إشعار، ويظهر هنا.</div>'}`;
+  const mm=myMains().filter(l=>S.lists.some(x=>x.id===l));
+  const tot=new Set(mm.flatMap(l=>mainMembers(l).map(m=>m.id))).size;
+  c.innerHTML=`<div class="ph"><h1>فريقي</h1><span class="sp"></span><small style="color:var(--mut)">${mm.length} فريق · ${tot} عضو</small></div>
+  ${tot?mm.map(lid=>{const mb=mainMembers(lid),tk=S.tasks.filter(t=>inList(t,lid)),op=tk.filter(t=>t.status!=='done'),lt=op.filter(late),nw=mb.filter(m=>isNewIn(m,lid)).length;
+    return `<div class="box" style="border-inline-start:5px solid var(--teal)"><h2 style="margin:0 0 4px">${esc(listName(lid))} ${nw?`<span style="background:#EF426F;color:#fff;border-radius:99px;padding:1px 9px;font-size:13px">${nw} جديد</span>`:''}</h2>
+    <p style="margin:0 0 12px;font-size:14px;color:var(--mut)">${mb.length} عضو · ${op.length} مهمة مفتوحة${lt.length?` · <b style="color:var(--red)">${lt.length} متأخرة</b>`:''}</p>
+    ${mb.length?`<div class="two">${mb.map(m=>memberCard(m,lid,false)).join('')}</div>`:'<div class="empty" style="padding:14px">لا أعضاء في هذا الفريق بعد. يضيفهم مدير النظام، ويصلك إشعار.</div>'}</div>`}).join(''):'<div class="empty">لا أعضاء في قوائمك الرئيسية بعد. حين يضيف المدير عضواً إلى إحدى قوائمك يصلك إشعار، ويظهر هنا.</div>'}`;
 }
 function setPw(id){
   const m=mem(id);
@@ -777,7 +843,10 @@ document.addEventListener('click',async e=>{
   if(el=e.target.closest('[data-reject]')){const id=el.dataset.reject;confirmBox('رفض طلب '+nm(id)+' وحذفه من القائمة؟',()=>check(sb.from('members').delete().eq('id',id).select('id'),'حُذف الطلب').then(()=>refetch('members')),'نعم، ارفض');return}
   if(el=e.target.closest('[data-stop]')){const id=el.dataset.stop;confirmBox('إيقاف حساب '+nm(id)+'؟ لن يستطيع الدخول حتى تعيد تفعيله.',()=>memUpd(id,{role:null,spaces:mem(id)?.spaces?.length?mem(id).spaces:['naqsh']},'أُوقف الحساب'),'نعم، أوقفه');return}
   if(el=e.target.closest('[data-mmain]')){memberMain(el.dataset.mmain);return}
-  if(el=e.target.closest('[data-tlists]')){teamLists(el.dataset.tlists);return}
+  if(el=e.target.closest('[data-tlists]')){teamLists(el.dataset.tlists,el.dataset.main);return}
+  if(el=e.target.closest('[data-tsup]')){teamSup(el.dataset.tsup);return}
+  if(el=e.target.closest('[data-tadd]')){teamAdd(el.dataset.tadd);return}
+  if(el=e.target.closest('[data-tmove]')){teamMove(el.dataset.tmove,el.dataset.main);return}
   if(el=e.target.closest('[data-tnew]')){newTask('todo',el.dataset.tnew);return}
   if(el=e.target.closest('[data-mteam]')){managerTeam(el.dataset.mteam);return}
   if(el=e.target.closest('[data-mlists]')){memberLists(el.dataset.mlists);return}

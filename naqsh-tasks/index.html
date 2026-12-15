@@ -475,7 +475,7 @@ function renderNav(){
     }
   }
   if(isAdmin()){const p=S.members.filter(m=>m.role===null&&!(m.spaces||[]).length).length;h+=`<div class="nh"><span>الإدارة</span></div><button class="nv ${S.view==='members'?'on':''}" data-go="members">الأعضاء والصلاحيات${p?`<span class="n" style="background:#EF426F">${p} جديد</span>`:''}</button><button class="nv" data-act="addSpace">+ مساحة عمل جديدة</button>`}
-  h+=`<button class="nv" data-act="logout" style="margin-top:14px;color:var(--sbm)">تسجيل الخروج</button><small style="display:block;text-align:center;color:var(--sbm);opacity:.6;margin-top:6px">الإصدار 12</small>`;
+  h+=`<button class="nv" data-act="logout" style="margin-top:14px;color:var(--sbm)">تسجيل الخروج</button><small style="display:block;text-align:center;color:var(--sbm);opacity:.6;margin-top:6px">الإصدار 13</small>`;
   $('#side').innerHTML=h;
 }
 function renderMain(){
@@ -727,9 +727,9 @@ function memberMain(id){
 }
 function teamLists(id,main){
   const m=mem(id);if(!m)return;
-  const shared=isAdmin()?[main]:myMains().filter(l=>(m.lists||[]).includes(l));
+  const shared=main?[main]:myMains().filter(l=>(m.lists||[]).includes(l));
   modal(`<h2>قوائم ${esc(m.name)}</h2><p style="margin:0;color:var(--mut)">القوائم التي يراها ضمن إشرافك. المهام التي تسندها إليه تظهر له دائماً في «مهامي».</p><div style="display:grid;gap:6px">${shared.map(mid=>`<b>${esc(listName(mid))}</b>${subsOf(mid).map(l=>`<label style="display:flex;gap:8px;align-items:center;padding-inline-start:24px"><input type="checkbox" name="tl" value="${esc(l.id)}" style="width:18px;height:18px" ${(m.lists||[]).includes(l.id)?'checked':''}>↳ ${esc(l.name)}</label>`).join('')||'<small style="padding-inline-start:24px">لا قوائم فرعية بعد — أنشئها من «+ قائمة فرعية» في القائمة الجانبية</small>'}`).join('')}</div><div class="acts"><button type="button" class="btn ghost" data-act="mclose">إلغاء</button><button class="btn">حفظ</button></div>`,
-  async fd=>{let ls=fd.getAll('tl');if(isAdmin()){const subs=subsOf(main).map(l=>l.id);ls=[...new Set([...(m.lists||[]).filter(l=>!subs.includes(l)),...ls])]}
+  async fd=>{let ls=fd.getAll('tl');if(main&&!isAdmin()){const mm=myMains();ls=[...new Set([...(m.lists||[]).filter(l=>parentOf(l)&&parentOf(l)!==main&&mm.includes(parentOf(l))),...ls])]}else if(isAdmin()){const subs=subsOf(main).map(l=>l.id);ls=[...new Set([...(m.lists||[]).filter(l=>!subs.includes(l)),...ls])]}
     const {error}=await sb.rpc('manager_set_member_lists',{p_member:id,p_lists:ls});if(error){toast(error.message||'تعذّر الحفظ');return false}toast('حُفظت قوائم العضو');refetch('members')});
 }
 function memberCard(m,lid,admin){

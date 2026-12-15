@@ -317,10 +317,12 @@ let tt;const toast=m=>{const e=$('#toast');e.textContent=m;e.style.display='bloc
 /* ---------- permissions (mirrors the database rules) ---------- */
 const role=()=>mem(S.me)?.role||null;
 const isAdmin=()=>role()==='admin';
+const seesAll=()=>['admin','manager','viewer'].includes(role());
 const spaceOk=sid=>isAdmin()||(!!role()&&(mem(S.me)?.spaces||[]).includes(sid));
-const canCreate=sid=>spaceOk(sid)&&['admin','manager','member'].includes(role());
-const canEdit=t=>{const r=role();if(r==='admin')return true;if(!spaceOk(t.space))return false;if(r==='manager')return true;if(r==='member')return (t.assignees||[]).includes(S.me)||t.createdBy===S.me;return false};
-const canDel=t=>{const r=role();return r==='admin'||(r==='manager'&&spaceOk(t.space))||(r==='member'&&t.createdBy===S.me)};
+const canCreate=sid=>spaceOk(sid)&&['admin','manager'].includes(role());
+const canFull=t=>role()==='admin'||(role()==='manager'&&spaceOk(t.space));
+const canEdit=t=>canFull(t)||(role()==='member'&&spaceOk(t.space)&&(t.assignees||[]).includes(S.me));
+const canDel=t=>canFull(t);
 const canComment=t=>!!role()&&role()!=='viewer'&&spaceOk(t.space);
 const canLists=sid=>isAdmin()||(role()==='manager'&&spaceOk(sid));
 const spaces=()=>S.spaces.filter(s=>spaceOk(s.id)).sort((a,b)=>(a.ord||0)-(b.ord||0));
@@ -437,10 +439,10 @@ function renderNav(){
   const W=spaces();if(W.length>1)h+=`<div class="wss">${W.map(x=>{const u=S.notes.filter(n=>!n.read&&n.space===x.id).length;return `<button class="${x.id===S.ws?'on':''}" data-ws="${esc(x.id)}">${esc(wsName(x.id))}${u&&x.id!==S.ws?`<i>${u}</i>`:''}</button>`}).join('')}</div>`;
   h+=`<button class="me" data-act="account">${av(S.me)}<div>${esc(nm(S.me))}<small>${esc(r?RO[r]:'')} · حسابي</small></div></button>`;
   h+=`<button class="nv ${S.view==='my'?'on':''}" data-go="my">✓ مهامي${my?`<span class="n">${my}</span>`:''}</button>`;
-  h+=`<button class="nv ${S.view==='overview'?'on':''}" data-go="overview">▦ نظرة عامة</button>`;
+  if(seesAll())h+=`<button class="nv ${S.view==='overview'?'on':''}" data-go="overview">▦ نظرة عامة</button>`;
   if(ws){const s=ws,on=S.view==='space';
     h+=`<div class="nh"><span>القوائم</span>${canLists(s.id)?`<button data-act="addList" data-sid="${esc(s.id)}" aria-label="قائمة جديدة">+</button>`:''}</div>`;
-    h+=`<button class="nv ${on&&!S.list?'on':''}" data-space="${esc(s.id)}" data-list="">☰ كل المهام<span class="n">${S.tasks.filter(t=>t.space===s.id&&t.status!=='done').length}</span></button>`;
+    h+=`<button class="nv ${on&&!S.list?'on':''}" data-space="${esc(s.id)}" data-list="">☰ ${seesAll()?'كل المهام':'كل مهامي'}<span class="n">${S.tasks.filter(t=>t.space===s.id&&t.status!=='done').length}</span></button>`;
     for(const l of listsOf(s.id))h+=`<button class="nv nl ${on&&S.list===l.id?'on':''}" data-space="${esc(s.id)}" data-list="${esc(l.id)}">${esc(l.name)}<span class="n">${S.tasks.filter(t=>t.list===l.id&&t.status!=='done').length||''}</span></button>`;
   }
   if(isAdmin()){const p=S.members.filter(m=>m.role===null&&!(m.spaces||[]).length).length;h+=`<div class="nh"><span>الإدارة</span></div><button class="nv ${S.view==='members'?'on':''}" data-go="members">الأعضاء والصلاحيات${p?`<span class="n" style="background:#EF426F">${p} جديد</span>`:''}</button><button class="nv" data-act="addSpace">+ مساحة عمل جديدة</button>`}
@@ -451,6 +453,9 @@ function renderMain(){
   const c=$('#content');
   if(!spaces().length){c.innerHTML='<div class="empty">لا توجد مساحة عمل متاحة لك بعد. اطلب من مدير النظام منحك صلاحية على نقش أو رؤية.</div>';return}
   if(S.view==='members'&&!isAdmin())S.view='my';
+  if(S.view==='overview'&&!seesAll())S.view='my';
+  const ob=document.querySelector('.bnav [data-go="overview"]');if(ob)ob.hidden=!seesAll();
+  const cc=['admin','manager'].includes(role());$('#newT').hidden=!cc;const bp=document.querySelector('.bnav .plus');if(bp)bp.style.visibility=cc?'':'hidden';
   ({my:viewMy,overview:viewOver,space:viewSpace,members:viewMembers}[S.view]||viewMy)(c);
 }
 function row(t){
@@ -476,9 +481,10 @@ function viewSpace(c){
   let h=`<div class="ph"><h1>${esc(S.list?listName(S.list):s.name)}</h1><span class="sp"></span>${canLists(s.id)?`<button class="btn ghost sm" data-act="manage" data-sid="${esc(s.id)}">إدارة القوائم</button>`:''}${canCreate(s.id)?'<button class="btn sm" data-act="new">+ مهمة</button>':''}</div>
   <div class="chips"><button class="chip ${!S.list?'on':''}" data-space="${esc(s.id)}" data-list="">كل القوائم</button>${ls.map(l=>`<button class="chip ${S.list===l.id?'on':''}" data-space="${esc(s.id)}" data-list="${esc(l.id)}">${esc(l.name)}</button>`).join('')}</div>
   <div class="bar"><div class="tabs">${[['list','قائمة'],['board','لوحة'],['cal','تقويم']].map(([k,n])=>`<button class="${S.mode===k?'on':''}" data-mode="${k}">${n}</button>`).join('')}</div>
-  <select id="fA" aria-label="المكلّف"><option value="">كل المكلّفين</option><option value="none" ${S.fA==='none'?'selected':''}>غير مُسنَدة</option>${ppl.map(i=>`<option value="${esc(i)}" ${S.fA===i?'selected':''}>${esc(nm(i))}</option>`).join('')}</select>
+  ${seesAll()?'':'<!--'}<select id="fA" aria-label="المكلّف"><option value="">كل المكلّفين</option><option value="none" ${S.fA==='none'?'selected':''}>غير مُسنَدة</option>${ppl.map(i=>`<option value="${esc(i)}" ${S.fA===i?'selected':''}>${esc(nm(i))}</option>`).join('')}</select>${seesAll()?'':'-->'}
   <select id="fP" aria-label="الأولوية"><option value="">كل الأولويات</option>${PR.map(p=>`<option value="${p.k}" ${S.fP===p.k?'selected':''}>${p.n}</option>`).join('')}</select>
   <label class="tog"><input type="checkbox" id="fD" ${S.done?'checked':''}>إظهار المنجزة</label></div>`;
+  if(!seesAll())h+=`<p style="color:var(--mut);margin:-6px 0 14px;font-size:14px">تظهر هنا المهام المسندة إليك فقط.</p>`;
   if(!ls.length)h+=`<div class="empty">لا توجد قوائم بعد.${canLists(s.id)?' أضف قائمة من زر «إدارة القوائم» أو + في القائمة الجانبية.':''}</div>`;
   else if(S.mode==='board')h+=board(arr,s);
   else if(S.mode==='cal')h+=cal(arr);
@@ -523,9 +529,9 @@ function viewMembers(c){
   ${stopped.length?`<div class="box"><h2>حسابات موقوفة (${stopped.length})</h2>${stopped.map(m=>`<div class="hit">${av(m.id)}<span class="sp">${esc(m.name)}</span><button class="btn sm" data-resume="${esc(m.id)}">إعادة تفعيل كعضو</button></div>`).join('')}</div>`:''}
   <div class="box"><h2>ماذا يستطيع كل دور؟</h2><div class="scroll"><table><tbody>
   <tr><td><b>مدير النظام</b></td><td>كل شيء: المساحات والقوائم والأعضاء والأدوار، وكل المهام.</td></tr>
-  <tr><td><b>مشرف</b></td><td>في مساحاته: يدير القوائم، وينشئ أي مهمة ويعدّلها ويحذفها ويسندها.</td></tr>
-  <tr><td><b>عضو</b></td><td>في مساحاته: يرى كل المهام، ينشئ مهاماً، يعدّل المسندة له أو التي أنشأها، ويعلّق.</td></tr>
-  <tr><td><b>مشاهد</b></td><td>يرى مهام مساحاته فقط دون تعديل أو تعليق.</td></tr></tbody></table></div><p style="color:var(--mut);font-size:14px;margin:10px 0 0">هذه الصلاحيات مفروضة في قاعدة البيانات نفسها، وليس في الواجهة فقط.</p></div>`;
+  <tr><td><b>مشرف</b></td><td>في مساحاته: يدير القوائم، وينشئ المهام ويسندها للأعضاء، ويعدّلها ويحذفها، ويتابع تقدّم الجميع.</td></tr>
+  <tr><td><b>عضو</b></td><td>يرى فقط المهام المسندة إليه. يغيّر حالتها، ويُنجز مهامها الفرعية، ويعلّق. لا ينشئ مهاماً ولا يعدّل تفاصيلها، ولا يرى مهام زملائه ولا «نظرة عامة».</td></tr>
+  <tr><td><b>مشاهد</b></td><td>يرى كل مهام مساحاته و«نظرة عامة» دون تعديل أو تعليق (مناسب للمتابعة الإدارية).</td></tr></tbody></table></div><p style="color:var(--mut);font-size:14px;margin:10px 0 0">هذه الصلاحيات مفروضة في قاعدة البيانات نفسها، وليس في الواجهة فقط.</p></div>`;
 }
 
 /* ---------- task panel ---------- */
@@ -533,24 +539,24 @@ function renderPanel(){
   const p=$('#panel'),t=S.open&&T(S.open);
   if(!t){if(S.open&&S.loaded)closePanel();return}
   const ae=document.activeElement,k=p.contains(ae)?ae.dataset.k:null,v=k?ae.value:null,ss=k?ae.selectionStart:null,sc=p.querySelector('.pb')?.scrollTop||0;
-  const ed=canEdit(t),dis=ed?'':'disabled',s=spaceOf(t.space),sub=t.subtasks||[],dn=sub.filter(x=>x.done).length;
+  const ed=canEdit(t),dis=ed?'':'disabled',full=canFull(t),fdis=full?'':'disabled',s=spaceOf(t.space),sub=t.subtasks||[],dn=sub.filter(x=>x.done).length;
   const ppl=[...new Set([...people(t.space),...(t.assignees||[])])];
   p.innerHTML=`<div class="pt"><span class="dot" style="--c:${col(s?.color)}"></span><span>${esc(wsName(t.space))} › ${esc(listName(t.list))}</span><span class="sp"></span>${canDel(t)?'<button class="btn ghost sm" data-act="del">حذف</button>':''}<button class="x" data-act="close" aria-label="إغلاق">×</button></div>
   <div class="pb">
-  <textarea class="ttl" data-k="title" rows="2" ${dis} aria-label="عنوان المهمة">${esc(t.title)}</textarea>
-  ${ed?'':'<div class="note">يمكنك عرض هذه المهمة والتعليق عليها، أما التعديل فللمكلّفين بها أو من أنشأها أو المشرف.</div>'}
+  <textarea class="ttl" data-k="title" rows="2" ${fdis} aria-label="عنوان المهمة">${esc(t.title)}</textarea>
+  ${full?'':ed?'<div class="note">يمكنك تغيير حالة المهمة، وتعليم المهام الفرعية كمنجزة، والتعليق. تفاصيل المهمة يحددها المشرف.</div>':'<div class="note">عرض فقط.</div>'}
   <div class="props">
   <span>الحالة</span><select data-k="status" ${dis}>${ST.map(x=>`<option value="${x.k}" ${stO(t.status).k===x.k?'selected':''}>${x.n}</option>`).join('')}</select>
-  <span>الأولوية</span><select data-k="priority" ${dis}>${PR.map(x=>`<option value="${x.k}" ${prO(t.priority).k===x.k?'selected':''}>${x.n}</option>`).join('')}</select>
-  <span>البدء</span><input type="date" data-k="start" value="${esc(t.start||'')}" ${dis}>
-  <span>الاستحقاق</span><input type="date" data-k="due" value="${esc(t.due||'')}" ${dis}>
-  <span>القائمة</span><select data-k="list" ${dis}>${listsOf(t.space).map(l=>`<option value="${esc(l.id)}" ${t.list===l.id?'selected':''}>${esc(l.name)}</option>`).join('')}</select>
-  <span>المكلّفون</span><div class="as">${ppl.map(i=>`<button class="ac ${(t.assignees||[]).includes(i)?'on':''}" data-asg="${esc(i)}" ${dis}>${av(i)}${esc(nm(i))}</button>`).join('')||'<small>لا أعضاء في هذه المساحة</small>'}</div>
+  <span>الأولوية</span><select data-k="priority" ${fdis}>${PR.map(x=>`<option value="${x.k}" ${prO(t.priority).k===x.k?'selected':''}>${x.n}</option>`).join('')}</select>
+  <span>البدء</span><input type="date" data-k="start" value="${esc(t.start||'')}" ${fdis}>
+  <span>الاستحقاق</span><input type="date" data-k="due" value="${esc(t.due||'')}" ${fdis}>
+  <span>القائمة</span><select data-k="list" ${fdis}>${listsOf(t.space).map(l=>`<option value="${esc(l.id)}" ${t.list===l.id?'selected':''}>${esc(l.name)}</option>`).join('')}</select>
+  <span>المكلّفون</span><div class="as">${ppl.map(i=>`<button class="ac ${(t.assignees||[]).includes(i)?'on':''}" data-asg="${esc(i)}" ${fdis}>${av(i)}${esc(nm(i))}</button>`).join('')||'<small>لا أعضاء في هذه المساحة</small>'}</div>
   </div>
-  <div class="sec">الوصف</div><textarea data-k="desc" rows="4" placeholder="أضف تفاصيل المهمة…" ${dis}>${esc(t.desc||'')}</textarea>
+  <div class="sec">الوصف</div><textarea data-k="desc" rows="4" placeholder="أضف تفاصيل المهمة…" ${fdis}>${esc(t.desc||'')}</textarea>
   <div class="sec">المهام الفرعية <small>${dn}/${sub.length}</small>${sub.length?`<span class="prog"><i style="width:${dn/sub.length*100}%"></i></span>`:''}</div>
-  ${sub.map(x=>`<div class="st"><input type="checkbox" data-sub="${esc(x.id)}" ${x.done?'checked':''} ${dis} aria-label="إنجاز"><span class="${x.done?'d':''}">${esc(x.t)}</span>${ed?`<button data-subdel="${esc(x.id)}" aria-label="حذف">×</button>`:''}</div>`).join('')}
-  ${ed?'<input data-k="newsub" placeholder="+ أضف مهمة فرعية واضغط Enter" enterkeyhint="done">':''}
+  ${sub.map(x=>`<div class="st"><input type="checkbox" data-sub="${esc(x.id)}" ${x.done?'checked':''} ${dis} aria-label="إنجاز"><span class="${x.done?'d':''}">${esc(x.t)}</span>${full?`<button data-subdel="${esc(x.id)}" aria-label="حذف">×</button>`:''}</div>`).join('')}
+  ${full?'<input data-k="newsub" placeholder="+ أضف مهمة فرعية واضغط Enter" enterkeyhint="done">':''}
   <div class="sec">التعليقات</div><div id="cmts"></div>
   ${canComment(t)?`<div style="display:flex;gap:8px;margin-top:8px"><textarea data-k="cmt" rows="2" placeholder="اكتب تعليقاً…"></textarea><button class="btn" data-act="cmt">إرسال</button></div><div class="mch">اذكر زميلاً: ${people(t.space).filter(i=>i!==S.me).map(i=>`<button class="${S.mention.has(i)?'on':''}" data-men="${esc(i)}">@${esc(nm(i))}</button>`).join('')}</div>`:''}
   <div class="meta">أنشأها ${esc(nm(t.createdBy))} · ${fmtTime(t.createdAt)}${t.updatedAt?` — آخر تعديل ${fmtTime(t.updatedAt)}`:''}</div>
@@ -584,7 +590,7 @@ function confirmBox(msg,yes,label){modal(`<h2>${esc(msg)}</h2><div class="acts">
 
 function newTask(status){
   const sp=spaces().filter(s=>canCreate(s.id));
-  if(!sp.length)return toast('لا تملك صلاحية إنشاء مهام');
+  if(!sp.length)return toast('إنشاء المهام وإسنادها من صلاحية المشرف والإدارة');
   let sid=sp.find(s=>s.id===S.ws)?.id||sp[0].id,sel=new Set();
   const draw=f=>{
     const ls=listsOf(sid),ppl=people(sid);
@@ -698,8 +704,8 @@ document.addEventListener('click',async e=>{
   if(el=e.target.closest('[data-space]')){S.view='space';S.list=el.dataset.list||'';S.fA='';closePanel();$('#side').classList.remove('on');$('#veil').classList.remove('on');saveUI();renderAll();return}
   if(el=e.target.closest('[data-mode]')){S.mode=el.dataset.mode;saveUI();renderMain();return}
   if(el=e.target.closest('[data-cal]')){const d=+el.dataset.cal,n=new Date();S.month=d?new Date(S.month.getFullYear(),S.month.getMonth()+d,1):new Date(n.getFullYear(),n.getMonth(),1);renderMain();return}
-  if(el=e.target.closest('[data-asg]')){const t=T(S.open);if(!t||!canEdit(t))return;const a=new Set(t.assignees||[]),i=el.dataset.asg;if(a.has(i))a.delete(i);else{a.add(i);notify(t,'assign',[i])}upd(t.id,{assignees:[...a]});return}
-  if(el=e.target.closest('[data-subdel]')){const t=T(S.open);if(t)upd(t.id,{subtasks:(t.subtasks||[]).filter(x=>x.id!==el.dataset.subdel)});return}
+  if(el=e.target.closest('[data-asg]')){const t=T(S.open);if(!t||!canFull(t))return;const a=new Set(t.assignees||[]),i=el.dataset.asg;if(a.has(i))a.delete(i);else{a.add(i);notify(t,'assign',[i])}upd(t.id,{assignees:[...a]});return}
+  if(el=e.target.closest('[data-subdel]')){const t=T(S.open);if(t&&canFull(t))upd(t.id,{subtasks:(t.subtasks||[]).filter(x=>x.id!==el.dataset.subdel)});return}
   if(el=e.target.closest('[data-approve]')){const id=el.dataset.approve,r=$(`[data-prole="${id}"]`).value,sp=[...document.querySelectorAll(`[data-psp="${id}"]:checked`)].map(x=>x.value);if(!sp.length){toast('اختر مساحة واحدة على الأقل (نقش أو رؤية)');return}memUpd(id,{role:r,spaces:sp},'تم قبول العضو');return}
   if(el=e.target.closest('[data-reject]')){const id=el.dataset.reject;confirmBox('رفض طلب '+nm(id)+' وحذفه من القائمة؟',()=>check(sb.from('members').delete().eq('id',id).select('id'),'حُذف الطلب').then(()=>refetch('members')),'نعم، ارفض');return}
   if(el=e.target.closest('[data-stop]')){const id=el.dataset.stop;confirmBox('إيقاف حساب '+nm(id)+'؟ لن يستطيع الدخول حتى تعيد تفعيله.',()=>memUpd(id,{role:null,spaces:mem(id)?.spaces?.length?mem(id).spaces:['naqsh']},'أُوقف الحساب'),'نعم، أوقفه');return}

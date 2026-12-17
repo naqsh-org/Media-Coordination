@@ -465,6 +465,21 @@ async function check(q,okMsg,errMsg){const {data,error}=await q;if(error||(Array
 
 /* ---------- notifications ---------- */
 const watchers=t=>[...(t.assignees||[]),t.createdBy];
+const REM={};
+const remindedAgo=id=>REM[id]&&Date.now()-REM[id]<120e3;
+const canRemind=t=>['admin','manager'].includes(role())&&canFull(t)&&t.status!=='done'&&(t.assignees||[]).some(i=>i!==S.me);
+function remind(t){
+  const to=(t.assignees||[]).filter(i=>i!==S.me);
+  modal(`<h2>🔔 تذكير بالمهمة</h2><p style="margin:0;color:var(--mut)">«${esc(t.title)}»${t.due?` — التسليم ${esc(dueLbl(t))}`:''}<br>يصل التذكير إلى الجرس، وإلى الموبايل وتيليغرام لمن فعّلهما.</p>
+  <label>إلى</label><div class="spc">${to.map(i=>`<label><input type="checkbox" name="to" value="${esc(i)}" checked>${esc(nm(i))}${seenOf(t.id,i)?' <small style="color:#2e9e6a">✓✓</small>':''}</label>`).join('')}</div>
+  <label>رسالة (اختياري)<textarea name="msg" rows="2" maxlength="300" placeholder="مثال: نحتاجها قبل اجتماع الغد، أرسل ما أنجزته حتى الآن"></textarea></label>
+  <div class="acts"><button type="button" class="btn ghost" data-act="mclose">إلغاء</button><button class="btn">إرسال التذكير</button></div>`,
+  async fd=>{const ids=fd.getAll('to');if(!ids.length){toast('اختر شخصاً واحداً على الأقل');return false}
+    const msg=(fd.get('msg')||'').trim();
+    const {error}=await sb.from('notes').insert(ids.map(i=>({to_user:i,from_user:S.me,task:t.id,title:t.title||'',space:t.space,kind:'remind',val:msg||null})));
+    if(error){toast('تعذّر إرسال التذكير');return false}
+    REM[t.id]=Date.now();toast(`أُرسل التذكير إلى ${ids.length===1?nm(ids[0]):ids.length+' أشخاص'} ✅`);renderPanel();setTimeout(()=>{if(S.open===t.id)renderPanel()},121e3)});
+}
 function notify(t,kind,to,val){
   const ids=[...new Set(to)].filter(i=>i&&i!==S.me);if(!ids.length)return;
   sb.from('notes').insert(ids.map(i=>({to_user:i,from_user:S.me,task:t.id,title:t.title||'',space:t.space,kind,val:val??null}))).then(()=>{});
@@ -496,7 +511,7 @@ function pushDiag(){
   const ua=navigator.userAgent,dev=isIOS?'آيفون/آيباد':/Android/i.test(ua)?'أندرويد':'كمبيوتر';
   const br=inApp?'متصفح داخل تطبيق':/EdgA?\//.test(ua)?'Edge':/SamsungBrowser/.test(ua)?'Samsung Internet':/CriOS|Chrome\//.test(ua)?'Chrome':/Firefox|FxiOS/.test(ua)?'Firefox':/Safari/.test(ua)?'Safari':'غير معروف';
   const perm=('Notification' in window)?Notification.permission:'—';
-  return `${dev} · ${br} · ${standalone()?'من الأيقونة':'من المتصفح'} · الإذن: ${perm} · الخدمة: ${('serviceWorker' in navigator)&&navigator.serviceWorker.controller?'تعمل':'لم تبدأ'} · الإصدار 1.1`;
+  return `${dev} · ${br} · ${standalone()?'من الأيقونة':'من المتصفح'} · الإذن: ${perm} · الخدمة: ${('serviceWorker' in navigator)&&navigator.serviceWorker.controller?'تعمل':'لم تبدأ'} · الإصدار 1.0`;
 }
 function pushHelp(st){
   const and=/Android/i.test(navigator.userAgent);
@@ -572,7 +587,7 @@ function handleLink(search){
 if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.nqOpen&&S.loaded)try{handleLink(new URL(e.data.nqOpen).search)}catch(_){}});
 function noteText(n){
   const b=nm(n.by),t='«'+(n.title||'مهمة')+'»';
-  return ({assign:`${b} أسند إليك المهمة ${t}`,mention:`${b} ذكرك في تعليق على ${t}`,comment:`${b} علّق على ${t}`,status:`${b} غيّر حالة ${t} إلى «${stO(n.val).n}»`,due:`${b} غيّر موعد ${t} إلى ${n.val?(()=>{const x=n.task&&T(n.task);return x&&x.due===n.val?dueLbl(x):fmtDue(n.val)})():'بلا موعد'}`,seen:`${b} شاهد المهمة ${t} ✓✓`,team:`${b} أضاف «${n.title||'عضواً'}» إلى قائمة «${n.val?listName(n.val):''}» — امنحه قوائمه الفرعية ومهامه`,
+  return ({assign:`${b} أسند إليك المهمة ${t}`,mention:`${b} ذكرك في تعليق على ${t}`,comment:`${b} علّق على ${t}`,status:`${b} غيّر حالة ${t} إلى «${stO(n.val).n}»`,due:`${b} غيّر موعد ${t} إلى ${n.val?(()=>{const x=n.task&&T(n.task);return x&&x.due===n.val?dueLbl(x):fmtDue(n.val)})():'بلا موعد'}`,seen:`${b} شاهد المهمة ${t} ✓✓`,remind:(()=>{const x=n.task&&T(n.task);return `🔔 ${b} يذكّرك بالمهمة ${t}${x&&x.due?' — التسليم '+dueLbl(x):''}${n.val?' : «'+n.val+'»':''}`})(),team:`${b} أضاف «${n.title||'عضواً'}» إلى قائمة «${n.val?listName(n.val):''}» — امنحه قوائمه الفرعية ومهامه`,
     teamreq:(()=>{const [a,l]=(n.val||'').split(':');return `${b} يطلب ${a==='add'?'إضافة':'إخراج'} «${n.title}» ${a==='add'?'إلى':'من'} فريق «${listName(l)}» — بانتظار موافقتك`})(),
     test:'إشعار تجريبي — الإشعارات تعمل على هذا الجهاز ✅',
     teamdec:(()=>{const [a,l,o]=(n.val||'').split(':');return `${o==='ok'?'وافقت':'رفضت'} الإدارة على ${a==='add'?'إضافة':'إخراج'} «${n.title}» ${a==='add'?'إلى':'من'} فريق «${listName(l)}»`})()})[n.kind]||`${b} حدّث ${t}`;
@@ -622,7 +637,7 @@ function renderNav(){
     }
   }
   if(isAdmin()){const p=S.members.filter(m=>m.role===null&&!(m.spaces||[]).length).length;h+=`<div class="nh"><span>الإدارة</span></div><button class="nv ${S.view==='members'?'on':''}" data-go="members">الأعضاء والصلاحيات${p?`<span class="n" style="background:#EF426F">${p} جديد</span>`:''}</button><button class="nv" data-act="addSpace">+ مساحة عمل جديدة</button>`}
-  h+=`<button class="nv" data-act="logout" style="margin-top:14px;color:var(--sbm)">تسجيل الخروج</button><small style="display:block;text-align:center;color:var(--sbm);opacity:.6;margin-top:6px">الإصدار 1.1</small>`;
+  h+=`<button class="nv" data-act="logout" style="margin-top:14px;color:var(--sbm)">تسجيل الخروج</button><small style="display:block;text-align:center;color:var(--sbm);opacity:.6;margin-top:6px">الإصدار 1.0</small>`;
   $('#side').innerHTML=h;
 }
 function renderMain(){
@@ -718,7 +733,7 @@ function renderPanel(){
   const ae=document.activeElement,k=p.contains(ae)?ae.dataset.k:null,v=k?ae.value:null,ss=k?ae.selectionStart:null,sc=p.querySelector('.pb')?.scrollTop||0;
   const ed=canEdit(t),dis=ed?'':'disabled',full=canFull(t),fdis=full?'':'disabled',s=spaceOf(t.space),sub=t.subtasks||[],dn=sub.filter(x=>x.done).length;
   const ppl=(full?[...new Set([...assignable(t.space,t.createdBy),...(t.assignees||[])])]:(t.assignees||[])).filter(i=>i!==t.createdBy);
-  p.innerHTML=`<div class="pt"><span class="dot" style="--c:${col(s?.color)}"></span><span>${esc(wsName(t.space))} › ${esc(listName(t.list))}</span><span class="sp"></span>${canDel(t)?'<button class="btn ghost sm" data-act="del">حذف</button>':''}<button class="x" data-act="close" aria-label="إغلاق">×</button></div>
+  p.innerHTML=`<div class="pt"><span class="dot" style="--c:${col(s?.color)}"></span><span>${esc(wsName(t.space))} › ${esc(listName(t.list))}</span><span class="sp"></span>${canRemind(t)?`<button class="btn sm" data-act="remind" ${remindedAgo(t.id)?'disabled title="أُرسل تذكير قبل قليل"':''}>🔔 ${remindedAgo(t.id)?'أُرسل التذكير':'إرسال تذكير'}</button>`:''}${canDel(t)?'<button class="btn ghost sm" data-act="del">حذف</button>':''}<button class="x" data-act="close" aria-label="إغلاق">×</button></div>
   <div class="pb">
   <textarea class="ttl" data-k="title" rows="2" ${fdis} aria-label="عنوان المهمة">${esc(t.title)}</textarea>
   ${full?'':ed?'<div class="note">يمكنك تغيير حالة المهمة، وتعليم المهام الفرعية كمنجزة، والتعليق. تفاصيل المهمة يحددها المشرف.</div>':'<div class="note">عرض فقط.</div>'}
@@ -1096,6 +1111,7 @@ document.addEventListener('click',async e=>{
     if(a==='account'){account();return}
     if(a==='addUser'){addUser();return}
     if(a==='logout'){await pushLogout();await sb.auth.signOut();location.reload();return}
+    if(a==='remind'){const t=T(S.open);if(t)remind(t);return}
     if(a==='pushon'){enablePush();return}
     if(a==='tgon'){tgConnect();return}
     if(a==='tgoff'){tgDisconnect();return}

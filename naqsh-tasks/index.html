@@ -73,6 +73,12 @@ h1,h2,h3{margin:0;line-height:1.15}
 .nl{padding-inline-start:30px;font-size:15px;min-height:38px}
 .nl2{padding-inline-start:46px;font-size:14px;min-height:34px}
 .addl{color:var(--sbm);font-size:14px}
+.nl3{padding-inline-start:62px;font-size:13.5px;min-height:32px}
+.fold .fic{flex:none;margin-inline-end:6px;color:#9fd3d6}.fold{display:flex;align-items:center}
+.addrow{display:flex;flex-wrap:wrap}.addrow .addl{flex:1 1 auto;width:auto}
+.dt{display:flex;gap:6px;min-width:0}.dt input[type=date]{flex:1.4;min-width:0}.dt input[type=time]{flex:1;min-width:0}
+.seen{font-size:12px;font-weight:700;white-space:nowrap;margin-inline-start:6px}.seen.ok{color:#2e9e6a}.seen.part{color:#b7791f}.seen.no{color:#a3b1b4}
+.seenl{display:grid;gap:6px}.seenl>div{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px}.seenl b{font-size:12.5px;font-weight:700}.seenl b.ok{color:#2e9e6a}.seenl b.no{color:#8a9a9e}
 main{display:flex;flex-direction:column;min-width:0}
 .top{display:flex;gap:10px;align-items:center;padding:10px 20px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
 .top input{max-width:420px;background:var(--bg);border-color:transparent}
@@ -304,7 +310,11 @@ const pd=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
 const addD=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return ymd(d)};
 const MON=['كانون الثاني','شباط','آذار','نيسان','أيار','حزيران','تموز','آب','أيلول','تشرين الأول','تشرين الثاني','كانون الأول'];
 const fmtDue=s=>{if(!s)return '—';const t=today();if(s===t)return 'اليوم';if(s===addD(t,1))return 'غداً';if(s===addD(t,-1))return 'أمس';const d=pd(s);return d.getDate()+' '+MON[d.getMonth()]};
-const late=t=>t.due&&t.due<today()&&t.status!=='done';
+const nowHM=()=>{const d=new Date();return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+const fmtT=hm=>{if(!hm)return '';const [h,m]=hm.split(':').map(Number);return (h%12||12)+':'+String(m).padStart(2,'0')+(h<12?' ص':' م')};
+const dueLbl=t=>t.due?fmtDue(t.due)+(t.dueTime?' · '+fmtT(t.dueTime):''):'—';
+const startLbl=t=>t.start?fmtDue(t.start)+(t.startTime?' · '+fmtT(t.startTime):''):'';
+const late=t=>!!t.due&&t.status!=='done'&&(t.due<today()||(t.due===today()&&!!t.dueTime&&t.dueTime<nowHM()));
 const dueCls=t=>late(t)?'late':(t.due===today()&&t.status!=='done'?'today':'');
 const fmtTime=ms=>{if(!ms)return '';const d=new Date(ms);return d.getDate()+' '+MON[d.getMonth()]+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
 const mem=id=>S.members.find(m=>m.id===id);
@@ -323,7 +333,7 @@ const seesAll=()=>['admin','manager','viewer'].includes(role());
 const spaceOk=sid=>isAdmin()||(!!role()&&(mem(S.me)?.spaces||[]).includes(sid));
 const myLists=()=>[...new Set(mem(S.me)?.lists||[])];
 const canCreate=sid=>spaceOk(sid)&&(role()==='admin'||(role()==='manager'&&listsOf(sid).length>0));
-const mgrList=l=>myLists().includes(l)||myLists().includes(parentOf(l));
+const mgrList=l=>myLists().includes(l)||myLists().includes(mainOf(l));
 const myMains=()=>myLists().filter(l=>!parentOf(l));
 const wsMains=()=>myMains().filter(l=>S.lists.find(x=>x.id===l)?.space===S.ws);
 const mainSups=lid=>S.members.filter(x=>x.role==='manager'&&(x.lists||[]).includes(lid)).map(x=>x.id);
@@ -344,9 +354,14 @@ const listsOf=sid=>S.lists.filter(l=>l.space===sid).sort((a,b)=>(a.ord||0)-(b.or
 const parentOf=id=>S.lists.find(l=>l.id===id)?.parent||null;
 const isMain=l=>!l.parent||!S.lists.some(x=>x.id===l.parent);
 const mainsOf=sid=>listsOf(sid).filter(isMain);
-const subsOf=pid=>S.lists.filter(l=>l.parent===pid).sort((a,b)=>(a.ord||0)-(b.ord||0));
-const listName=id=>{const l=S.lists.find(x=>x.id===id);if(!l)return '';const p=l.parent&&S.lists.find(x=>x.id===l.parent);return p?p.name+' › '+l.name:l.name};
-const inList=(t,lid)=>t.list===lid||parentOf(t.list)===lid;
+const subsOf=pid=>S.lists.filter(l=>l.parent===pid&&l.kind!=='folder').sort((a,b)=>(a.ord||0)-(b.ord||0));
+const foldersOf=pid=>S.lists.filter(l=>l.parent===pid&&l.kind==='folder').sort((a,b)=>(a.ord||0)-(b.ord||0));
+const isFolder=id=>S.lists.find(l=>l.id===id)?.kind==='folder';
+const mainOf=id=>{let x=id;for(let i=0;i<4;i++){const p=parentOf(x);if(!p)return x;x=p}return x};
+const canFolder=pid=>{const l=S.lists.find(x=>x.id===pid);return !!l&&l.kind!=='folder'&&(isAdmin()||(role()==='manager'&&mgrList(pid)))};
+const FOLD='<svg class="fic" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.3l2 2h8.7A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" fill="currentColor" opacity=".85"/></svg>';
+const listName=id=>{const out=[];let l=S.lists.find(x=>x.id===id);for(let i=0;l&&i<4;i++){out.unshift(l.name);l=l.parent&&S.lists.find(x=>x.id===l.parent)}return out.join(' › ')};
+const inList=(t,lid)=>t.list===lid||parentOf(t.list)===lid||parentOf(parentOf(t.list))===lid;
 const spaceOf=id=>S.spaces.find(s=>s.id===id);
 const wsName=id=>id==='roya'?'رؤية':id==='naqsh'?'نقش':(spaceOf(id)?.name||'');
 const people=sid=>S.members.filter(m=>m.role&&m.role!=='viewer'&&(m.role==='admin'||(m.spaces||[]).includes(sid))).map(m=>m.id);
@@ -362,11 +377,11 @@ function switchWs(id){if(id===S.ws)return;S.ws=id;S.list='';S.fA='';closePanel()
 const C=window.NQ_CONFIG||{};
 let sb=null;
 const ms=v=>v?new Date(v).getTime():0;
-const nTask=r=>({id:r.id,title:r.title,desc:r.description||'',space:r.space,list:r.list,status:r.status,priority:r.priority,due:r.due_date||'',start:r.start_date||'',assignees:r.assignees||[],subtasks:r.subtasks||[],createdBy:r.created_by,createdAt:ms(r.created_at),updatedAt:ms(r.updated_at)});
+const nTask=r=>({id:r.id,title:r.title,desc:r.description||'',space:r.space,list:r.list,status:r.status,priority:r.priority,due:r.due_date||'',start:r.start_date||'',dueTime:(r.due_time||'').slice(0,5),startTime:(r.start_time||'').slice(0,5),assignees:r.assignees||[],subtasks:r.subtasks||[],createdBy:r.created_by,createdAt:ms(r.created_at),updatedAt:ms(r.updated_at)});
 const nNote=r=>({id:r.id,to:r.to_user,by:r.from_user,task:r.task,title:r.title,space:r.space,kind:r.kind,val:r.val,at:ms(r.at),read:r.read});
 const nCmt=r=>({id:r.id,task:r.task,by:r.author,text:r.body,mentions:r.mentions||[],at:ms(r.at)});
-const KM={desc:'description',due:'due_date',start:'start_date'};
-const toRow=p=>{const o={};for(const [k,v] of Object.entries(p)){const c=KM[k]||k;o[c]=(c==='due_date'||c==='start_date')?(v||null):v}return o};
+const KM={desc:'description',due:'due_date',start:'start_date',dueTime:'due_time',startTime:'start_time'};
+const toRow=p=>{const o={};for(const [k,v] of Object.entries(p)){const c=KM[k]||k;o[c]=['due_date','start_date','due_time','start_time'].includes(c)?(v||null):v}return o};
 const F={
   members:async()=>{const {data,error}=await sb.from('members').select('*');if(error)throw error;S.members=data.map(m=>({...m,lists:[...new Set(m.lists||[])]}))},
   spaces:async()=>{const {data,error}=await sb.from('spaces').select('*');if(error)throw error;S.spaces=data},
@@ -376,6 +391,7 @@ const F={
     const prev=new Set(S.notes.map(n=>n.id));S.notes=data.map(nNote);
     if(S.nLoaded){const f=S.notes.find(n=>!prev.has(n.id)&&!n.read);if(f){toast(noteText(f));buzz()}}else cleanNotes();S.nLoaded=true},
   team_requests:async()=>{if(!['admin','manager'].includes(role())){S.reqs=[];return}const {data,error}=await sb.from('team_requests').select('*').eq('status','pending').order('at');S.reqs=error?[]:(data||[])},
+  task_seen:async()=>{const {data,error}=await sb.from('task_seen').select('*');S.seen=error?[]:(data||[])},
   comments:async()=>{if(!S.open){S.comments=[];return}const {data}=await sb.from('comments').select('*').eq('task',S.open).order('at');S.comments=(data||[]).map(nCmt)}
 };
 let pend=new Set(),pT;
@@ -398,7 +414,7 @@ async function start(u){
     await F.members();
     if(!mem(S.me)){await new Promise(r=>setTimeout(r,1200));await F.members()}
     if(!role()){showGate();subscribe();return}
-    await Promise.all([F.spaces(),F.lists(),F.tasks(),F.notes(),F.team_requests()]);
+    await Promise.all([F.spaces(),F.lists(),F.tasks(),F.notes(),F.team_requests(),F.task_seen()]);
   }catch(e){$('#content').innerHTML='<div class="empty">تعذّر الاتصال بقاعدة البيانات. تحقّق من الإنترنت ثم أعد فتح الصفحة.</div>';return}
   S.loaded=true;subscribe();renderAll();handleLink(location.search);pushSync();
 }
@@ -458,7 +474,7 @@ function pushDiag(){
   const ua=navigator.userAgent,dev=isIOS?'آيفون/آيباد':/Android/i.test(ua)?'أندرويد':'كمبيوتر';
   const br=inApp?'متصفح داخل تطبيق':/EdgA?\//.test(ua)?'Edge':/SamsungBrowser/.test(ua)?'Samsung Internet':/CriOS|Chrome\//.test(ua)?'Chrome':/Firefox|FxiOS/.test(ua)?'Firefox':/Safari/.test(ua)?'Safari':'غير معروف';
   const perm=('Notification' in window)?Notification.permission:'—';
-  return `${dev} · ${br} · ${standalone()?'من الأيقونة':'من المتصفح'} · الإذن: ${perm} · الخدمة: ${('serviceWorker' in navigator)&&navigator.serviceWorker.controller?'تعمل':'لم تبدأ'} · الإصدار 1.0`;
+  return `${dev} · ${br} · ${standalone()?'من الأيقونة':'من المتصفح'} · الإذن: ${perm} · الخدمة: ${('serviceWorker' in navigator)&&navigator.serviceWorker.controller?'تعمل':'لم تبدأ'} · الإصدار 1.1`;
 }
 function pushHelp(st){
   const and=/Android/i.test(navigator.userAgent);
@@ -534,7 +550,7 @@ function handleLink(search){
 if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.nqOpen&&S.loaded)try{handleLink(new URL(e.data.nqOpen).search)}catch(_){}});
 function noteText(n){
   const b=nm(n.by),t='«'+(n.title||'مهمة')+'»';
-  return ({assign:`${b} أسند إليك المهمة ${t}`,mention:`${b} ذكرك في تعليق على ${t}`,comment:`${b} علّق على ${t}`,status:`${b} غيّر حالة ${t} إلى «${stO(n.val).n}»`,due:`${b} غيّر موعد ${t} إلى ${n.val?fmtDue(n.val):'بلا موعد'}`,team:`${b} أضاف «${n.title||'عضواً'}» إلى قائمة «${n.val?listName(n.val):''}» — امنحه قوائمه الفرعية ومهامه`,
+  return ({assign:`${b} أسند إليك المهمة ${t}`,mention:`${b} ذكرك في تعليق على ${t}`,comment:`${b} علّق على ${t}`,status:`${b} غيّر حالة ${t} إلى «${stO(n.val).n}»`,due:`${b} غيّر موعد ${t} إلى ${n.val?(()=>{const x=n.task&&T(n.task);return x&&x.due===n.val?dueLbl(x):fmtDue(n.val)})():'بلا موعد'}`,seen:`${b} شاهد المهمة ${t} ✓✓`,team:`${b} أضاف «${n.title||'عضواً'}» إلى قائمة «${n.val?listName(n.val):''}» — امنحه قوائمه الفرعية ومهامه`,
     teamreq:(()=>{const [a,l]=(n.val||'').split(':');return `${b} يطلب ${a==='add'?'إضافة':'إخراج'} «${n.title}» ${a==='add'?'إلى':'من'} فريق «${listName(l)}» — بانتظار موافقتك`})(),
     test:'إشعار تجريبي — الإشعارات تعمل على هذا الجهاز ✅',
     teamdec:(()=>{const [a,l,o]=(n.val||'').split(':');return `${o==='ok'?'وافقت':'رفضت'} الإدارة على ${a==='add'?'إضافة':'إخراج'} «${n.title}» ${a==='add'?'إلى':'من'} فريق «${listName(l)}»`})()})[n.kind]||`${b} حدّث ${t}`;
@@ -573,12 +589,18 @@ function renderNav(){
     const cnt=lid=>S.tasks.filter(t=>inList(t,lid)&&t.status!=='done').length||'';
     for(const l of mainsOf(s.id)){
       h+=`<button class="nv nl ${on&&S.list===l.id?'on':''}" data-space="${esc(s.id)}" data-list="${esc(l.id)}">${esc(l.name)}<span class="n">${cnt(l.id)}</span></button>`;
-      for(const c of subsOf(l.id))h+=`<button class="nv nl nl2 ${on&&S.list===c.id?'on':''}" data-space="${esc(s.id)}" data-list="${esc(c.id)}">↳ ${esc(c.name)}<span class="n">${cnt(c.id)}</span></button>`;
-      if(canSub(l.id))h+=`<button class="nv nl nl2 addl" data-act="addList" data-sid="${esc(s.id)}" data-parent="${esc(l.id)}">+ قائمة فرعية</button>`;
+      const fb=(f,cls)=>`<button class="nv nl ${cls} fold ${on&&S.list===f.id?'on':''}" data-space="${esc(s.id)}" data-list="${esc(f.id)}">${FOLD}${esc(f.name)}<span class="n">${cnt(f.id)}</span></button>`;
+      for(const f of foldersOf(l.id))h+=fb(f,'nl2');
+      for(const c of subsOf(l.id)){
+        h+=`<button class="nv nl nl2 ${on&&S.list===c.id?'on':''}" data-space="${esc(s.id)}" data-list="${esc(c.id)}">↳ ${esc(c.name)}<span class="n">${cnt(c.id)}</span></button>`;
+        for(const f of foldersOf(c.id))h+=fb(f,'nl3');
+        if(canFolder(c.id)&&on&&(S.list===c.id||parentOf(S.list)===c.id))h+=`<button class="nv nl nl3 addl" data-act="addList" data-sid="${esc(s.id)}" data-parent="${esc(c.id)}" data-kind="folder">+ مجلد في «${esc(c.name)}»</button>`;
+      }
+      if(canSub(l.id)||canFolder(l.id))h+=`<div class="addrow">${canSub(l.id)?`<button class="nv nl nl2 addl" data-act="addList" data-sid="${esc(s.id)}" data-parent="${esc(l.id)}">+ قائمة فرعية</button>`:''}${canFolder(l.id)?`<button class="nv nl addl" data-act="addList" data-sid="${esc(s.id)}" data-parent="${esc(l.id)}" data-kind="folder">+ مجلد</button>`:''}</div>`;
     }
   }
   if(isAdmin()){const p=S.members.filter(m=>m.role===null&&!(m.spaces||[]).length).length;h+=`<div class="nh"><span>الإدارة</span></div><button class="nv ${S.view==='members'?'on':''}" data-go="members">الأعضاء والصلاحيات${p?`<span class="n" style="background:#EF426F">${p} جديد</span>`:''}</button><button class="nv" data-act="addSpace">+ مساحة عمل جديدة</button>`}
-  h+=`<button class="nv" data-act="logout" style="margin-top:14px;color:var(--sbm)">تسجيل الخروج</button><small style="display:block;text-align:center;color:var(--sbm);opacity:.6;margin-top:6px">الإصدار 1.0</small>`;
+  h+=`<button class="nv" data-act="logout" style="margin-top:14px;color:var(--sbm)">تسجيل الخروج</button><small style="display:block;text-align:center;color:var(--sbm);opacity:.6;margin-top:6px">الإصدار 1.1</small>`;
   $('#side').innerHTML=h;
 }
 function renderMain(){
@@ -593,7 +615,7 @@ function renderMain(){
 }
 function row(t){
   const s=stO(t.status),p=prO(t.priority),sub=t.subtasks||[],dn=sub.filter(x=>x.done).length;
-  return `<div class="row" data-open="${esc(t.id)}"><button class="sdot ${t.status==='done'?'full':''}" style="--c:${s.c}" data-st="${esc(t.id)}" aria-label="الحالة: ${s.n}"></button><div class="rt"><b class="${t.status==='done'?'done':''}">${esc(t.title)}</b><small>${esc(listName(t.list))}${sub.length?` · ☑ ${dn}/${sub.length}`:''}</small></div>${avs(t.assignees)}<span class="due ${dueCls(t)}">${fmtDue(t.due)}</span><span class="flag" title="${p.n}">${flag(p.c)}</span></div>`;
+  return `<div class="row" data-open="${esc(t.id)}"><button class="sdot ${t.status==='done'?'full':''}" style="--c:${s.c}" data-st="${esc(t.id)}" aria-label="الحالة: ${s.n}"></button><div class="rt"><b class="${t.status==='done'?'done':''}">${esc(t.title)}</b><small>${esc(listName(t.list))}${sub.length?` · ☑ ${dn}/${sub.length}`:''}</small></div>${avs(t.assignees)}<span class="due ${dueCls(t)}">${dueLbl(t)}</span>${seenBadge(t)}<span class="flag" title="${p.n}">${flag(p.c)}</span></div>`;
 }
 const grp=(title,c,arr,addSt)=>`<section class="grp"><div class="gh"><span class="pill" style="--c:${c}">${title}</span><small>${arr.length}</small>${addSt?`<button class="add" data-act="new" data-status="${addSt}">+ مهمة</button>`:''}</div>${arr.length?`<div class="rows">${arr.map(row).join('')}</div>`:''}</section>`;
 function viewMy(c){
@@ -681,11 +703,12 @@ function renderPanel(){
   <div class="props">
   <span>الحالة</span><select data-k="status" ${dis}>${ST.map(x=>`<option value="${x.k}" ${stO(t.status).k===x.k?'selected':''}>${x.n}</option>`).join('')}</select>
   <span>الأولوية</span><select data-k="priority" ${fdis}>${PR.map(x=>`<option value="${x.k}" ${prO(t.priority).k===x.k?'selected':''}>${x.n}</option>`).join('')}</select>
-  <span>البدء</span><input type="date" data-k="start" value="${esc(t.start||'')}" ${fdis}>
-  <span>الاستحقاق</span><input type="date" data-k="due" value="${esc(t.due||'')}" ${fdis}>
+  <span>البدء</span><div class="dt"><input type="date" data-k="start" value="${esc(t.start||'')}" ${fdis} aria-label="تاريخ البدء"><input type="time" data-k="startTime" value="${esc(t.startTime||'')}" ${fdis} aria-label="توقيت البدء"></div>
+  <span>التسليم</span><div class="dt"><input type="date" data-k="due" value="${esc(t.due||'')}" ${fdis} aria-label="تاريخ التسليم"><input type="time" data-k="dueTime" value="${esc(t.dueTime||'')}" ${fdis} aria-label="توقيت التسليم"></div>
   <span>القائمة</span><select data-k="list" ${fdis}>${[...new Set([...taskLists(t.space).map(l=>l.id),t.list])].map(id=>`<option value="${esc(id)}" ${t.list===id?'selected':''}>${esc(listName(id)||'—')}</option>`).join('')}</select>
   <span>المكلّفون</span><div class="as">${ppl.map(i=>`<button class="ac ${(t.assignees||[]).includes(i)?'on':''}" data-asg="${esc(i)}" ${fdis}>${av(i)}${esc(nm(i))}</button>`).join('')||(full?'<small>لا أعضاء في هذه المساحة</small>':'<small>—</small>')}</div>
   <span>أسندها</span><div style="display:flex;gap:8px;align-items:center">${t.createdBy?av(t.createdBy)+esc(nm(t.createdBy)):'—'}</div>
+  ${seenLine(t)}
   </div>
   <div class="sec">الوصف</div><textarea data-k="desc" rows="4" placeholder="أضف تفاصيل المهمة…" ${fdis}>${esc(t.desc||'')}</textarea>
   <div class="sec">المهام الفرعية <small>${dn}/${sub.length}</small>${sub.length?`<span class="prog"><i style="width:${dn/sub.length*100}%"></i></span>`:''}</div>
@@ -704,7 +727,15 @@ function renderComments(){
   const b=$('#cmts');if(!b)return;
   b.innerHTML=S.comments.map(c=>`<div class="cm">${av(c.by)}<div><b>${esc(nm(c.by))}</b> <small>${fmtTime(c.at)}</small><p>${esc(c.text).replace(/@([^\s@]+(?: [^\s@]+)?)/g,m=>(c.mentions||[]).some(i=>m==='@'+esc(nm(i)))?`<b style="color:var(--teal)">${m}</b>`:m)}</p></div></div>`).join('')||'<small style="color:var(--mut)">لا تعليقات بعد</small>';
 }
-async function openTask(id){S.open=id;S.comments=[];S.mention=new Set();renderPanel();await F.comments();renderComments()}
+async function openTask(id){S.open=id;S.comments=[];S.mention=new Set();renderPanel();
+  const t=T(id);if(t&&(t.assignees||[]).includes(S.me)&&!seenOf(id,S.me)){sb.rpc('mark_seen',{p_task:id}).then(async r=>{if(!r.error&&r.data){await F.task_seen();if(S.open===id)renderPanel()}})}
+  await F.comments();renderComments()}
+const seenOf=(tid,u)=>(S.seen||[]).find(x=>x.task===tid&&x.user_id===u);
+const canSeeSeen=t=>['admin','viewer'].includes(role())||t.createdBy===S.me||(role()==='manager'&&mgrList(t.list));
+const seenBadge=t=>{const a=(t.assignees||[]).filter(i=>i!==S.me);if(!a.length||t.status==='done'||!canSeeSeen(t))return '';const n=a.filter(i=>seenOf(t.id,i)).length;
+  return n===a.length?`<span class="seen ok" title="شاهدها ${a.length>1?'الجميع':'المكلّف'}">✓✓</span>`:n?`<span class="seen part" title="شاهدها ${n} من ${a.length}">✓ ${n}/${a.length}</span>`:`<span class="seen no" title="لم يفتحها المكلّف بعد">✓</span>`};
+const seenLine=t=>{if(!canSeeSeen(t))return '';const a=(t.assignees||[]);if(!a.length)return '';
+  return `<span>المشاهدة</span><div class="seenl">${a.map(i=>{const r=seenOf(t.id,i);return `<div>${av(i)}<span>${esc(nm(i))}</span>${r?`<b class="ok">✓✓ شاهدها · ${fmtTime(ms(r.seen_at))}</b>`:`<b class="no">✓ لم يفتحها بعد</b>`}</div>`}).join('')}</div>`};
 function closePanel(){S.open=null;S.comments=[];$('#panel').classList.remove('on');$('#veil').classList.remove('on')}
 
 /* ---------- popover & modals ---------- */
@@ -728,20 +759,23 @@ function newTask(status,pre){
   let sid=sp.find(s=>s.id===S.ws)?.id||sp[0].id,sel=new Set(pre?[pre]:[]);
   const draw=f=>{
     const ls=listsOf(sid),ppl=assignable(sid,S.me);
-    f.querySelector('#nl').innerHTML=taskLists(sid).map(l=>`<option value="${esc(l.id)}" ${l.id===S.list?'selected':''}>${esc(listName(l.id))}</option>`).join('')||'<option value="">— لا قوائم —</option>';
+    f.querySelector('#nl').innerHTML=taskLists(sid).sort((a,b)=>listName(a.id).localeCompare(listName(b.id),'ar')).map(l=>`<option value="${esc(l.id)}" ${l.id===S.list?'selected':''}>${l.kind==='folder'?'📁 ':''}${esc(listName(l.id))}</option>`).join('')||'<option value="">— لا قوائم —</option>';
     f.querySelector('#na').innerHTML=ppl.map(i=>`<button type="button" class="ac ${sel.has(i)?'on':''}" data-nasg="${esc(i)}">${av(i)}${esc(nm(i))}</button>`).join('')||'<small>أضف أعضاء لهذه المساحة أولاً</small>';
   };
   modal(`<h2>مهمة جديدة</h2>
   <label>العنوان<input name="title" required placeholder="مثال: تجهيز قائمة المتطوعين لنشاط القصير"></label>
   <div class="r2">${sp.length>1?`<label>الجهة<select name="space" id="ns">${sp.map(s=>`<option value="${esc(s.id)}" ${s.id===sid?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>`:`<input type="hidden" name="space" value="${esc(sid)}">`}<label>القائمة<select name="list" id="nl"></select></label></div>
-  <div class="r2"><label>الحالة<select name="status">${ST.map(x=>`<option value="${x.k}" ${x.k===(status||'todo')?'selected':''}>${x.n}</option>`).join('')}</select></label><label>الأولوية<select name="priority">${PR.map(x=>`<option value="${x.k}" ${x.k==='normal'?'selected':''}>${x.n}</option>`).join('')}</select></label><label>الاستحقاق<input type="date" name="due"></label></div>
+  <div class="r2"><label>الحالة<select name="status">${ST.map(x=>`<option value="${x.k}" ${x.k===(status||'todo')?'selected':''}>${x.n}</option>`).join('')}</select></label><label>الأولوية<select name="priority">${PR.map(x=>`<option value="${x.k}" ${x.k==='normal'?'selected':''}>${x.n}</option>`).join('')}</select></label></div>
+  <div class="r2"><label>تاريخ البدء<span class="dt"><input type="date" name="start" value="${today()}"><input type="time" name="startTime" aria-label="توقيت البدء"></span></label><label>تاريخ التسليم<span class="dt"><input type="date" name="due"><input type="time" name="dueTime" aria-label="توقيت التسليم"></span></label></div>
   <label>المكلّفون</label><div class="as" id="na"></div>
   <label>الوصف<textarea name="desc" rows="3"></textarea></label>
   <div class="acts"><button type="button" class="btn ghost" data-act="mclose">إلغاء</button><button class="btn">إنشاء المهمة</button></div>`,
   async fd=>{
     const title=(fd.get('title')||'').trim();if(!title){toast('اكتب عنوان المهمة');return false}
     if(!fd.get('list')){toast('أنشئ قائمة في هذه المساحة أولاً');return false}
-    const {data,error}=await sb.from('tasks').insert({title,space:fd.get('space'),list:fd.get('list'),status:fd.get('status'),priority:fd.get('priority'),due_date:fd.get('due')||null,description:fd.get('desc')||'',assignees:[...sel],created_by:S.me}).select().single();
+    if(fd.get('due')&&fd.get('start')&&(fd.get('start')+(fd.get('startTime')||''))>(fd.get('due')+(fd.get('dueTime')||'99'))){toast('موعد التسليم قبل موعد البدء');return false}
+    if(fd.get('dueTime')&&!fd.get('due')){toast('اختر تاريخ التسليم مع التوقيت');return false}
+    const {data,error}=await sb.from('tasks').insert({title,space:fd.get('space'),list:fd.get('list'),status:fd.get('status'),priority:fd.get('priority'),due_date:fd.get('due')||null,due_time:fd.get('dueTime')||null,start_date:fd.get('start')||null,start_time:fd.get('startTime')||null,description:fd.get('desc')||'',assignees:[...sel],created_by:S.me}).select().single();
     if(error){toast('تعذّر الحفظ — لا تملك صلاحية إنشاء مهام هنا');return false}
     const t=nTask(data);if(!T(t.id))S.tasks.push(t);notify(t,'assign',[...sel]);toast('أُنشئت المهمة');renderAll();
   });
@@ -753,20 +787,28 @@ function addSpace(){
   modal(`<h2>مساحة عمل جديدة</h2><label>الاسم<input name="name" required></label><label>اللون<select name="color">${SPC.map((c,i)=>`<option value="${c}">${['تركوازي نقش','كحلي','بنفسجي رؤية','وردي','أزرق مخضر','عسلي','وردي داكن','أخضر'][i]}</option>`).join('')}</select></label><div class="acts"><button type="button" class="btn ghost" data-act="mclose">إلغاء</button><button class="btn">إضافة</button></div>`,
   async fd=>{const n=(fd.get('name')||'').trim();if(!n)return false;if(!await check(sb.from('spaces').insert({id:uid(),name:n,color:fd.get('color'),ord:S.spaces.length+1}).select('id'),'أُضيفت المساحة'))return false;refetch('spaces')});
 }
-function addList(sid,parent){
+function addList(sid,parent,kind){
   const pn=parent?S.lists.find(l=>l.id===parent)?.name:'';
+  if(kind==='folder')return addFolder(sid,parent,pn);
   modal(`<h2>${parent?'قائمة فرعية في «'+esc(pn)+'»':'قائمة رئيسية جديدة في '+esc(spaceOf(sid)?.name)}</h2><label>اسم القائمة<input name="name" required placeholder="${parent?'مثال: فريق التوزيع':'مثال: المشاريع'}"></label><div class="acts"><button type="button" class="btn ghost" data-act="mclose">إلغاء</button><button class="btn">إضافة</button></div>`,
   async fd=>{const n=(fd.get('name')||'').trim();if(!n)return false;
     const row={id:uid(),space:sid,name:n,ord:(parent?subsOf(parent):mainsOf(sid)).length+1,created_by:S.me};if(parent)row.parent=parent;
     const {error}=await sb.from('lists').insert(row);if(error){toast('تعذّر إنشاء القائمة — تحقّق من صلاحياتك');return false}
     toast('أُنشئت القائمة');refetch('lists')});
 }
+function addFolder(sid,parent,pn){
+  modal(`<h2>مجلد جديد في «${esc(pn)}»</h2><p style="margin:0;color:var(--mut)">المجلد ينظّم المهام داخل القائمة. يراه كل من لديه وصول إلى «${esc(pn)}».</p><label>اسم المجلد<input name="name" required placeholder="مثال: تصاميم الأسبوع الأول"></label><div class="acts"><button type="button" class="btn ghost" data-act="mclose">إلغاء</button><button class="btn">إنشاء المجلد</button></div>`,
+  async fd=>{const n=(fd.get('name')||'').trim();if(!n)return false;
+    const row={id:uid(),space:sid,name:n,ord:foldersOf(parent).length+1,created_by:S.me,parent,kind:'folder'};
+    const {error}=await sb.from('lists').insert(row);if(error){toast(error.message&&/مجلد|قائمة/.test(error.message)?error.message:'تعذّر إنشاء المجلد — تحقّق من صلاحياتك');return false}
+    toast('أُنشئ المجلد');await refetch('lists');S.view='space';S.list=row.id;renderAll()});
+}
 function manage(sid){
-  const s=spaceOf(sid),ls=isAdmin()?mainsOf(sid).flatMap(l=>[l,...subsOf(l.id)]):listsOf(sid).filter(l=>l.parent&&myLists().includes(l.parent));
+  const s=spaceOf(sid),tree=l=>[l,...foldersOf(l.id),...subsOf(l.id).flatMap(c=>[c,...foldersOf(c.id)])],ls=isAdmin()?mainsOf(sid).flatMap(tree):mainsOf(sid).filter(l=>myLists().includes(l.id)).flatMap(tree).filter(l=>l.parent);
   modal(`<h2>إدارة ${esc(s.name)}</h2>
   ${isAdmin()?`<label>اسم المساحة<input name="sname" value="${esc(s.name)}"></label>`:''}
   <label>القوائم (عدّل الأسماء مباشرة)</label>
-  ${ls.map(l=>`<div style="display:flex;gap:8px;align-items:center${l.parent?';padding-inline-start:24px':''}">${l.parent?'↳':''}<input name="l_${esc(l.id)}" value="${esc(l.name)}"><button type="button" class="btn ghost sm" data-dlist="${esc(l.id)}">حذف</button></div>`).join('')||'<small>لا قوائم</small>'}
+  ${ls.map(l=>`<div style="display:flex;gap:8px;align-items:center;padding-inline-start:${l.kind==='folder'?(parentOf(l.parent)?48:24):l.parent?24:0}px">${l.kind==='folder'?FOLD:l.parent?'↳':''}<input name="l_${esc(l.id)}" value="${esc(l.name)}"><button type="button" class="btn ghost sm" data-dlist="${esc(l.id)}">حذف</button></div>`).join('')||'<small>لا قوائم</small>'}
   <div class="acts">${isAdmin()&&!['naqsh','roya'].includes(sid)?'<button type="button" class="btn danger sm" data-dspace="'+esc(sid)+'">حذف المساحة</button>':''}<span style="flex:1"></span><button type="button" class="btn ghost" data-act="mclose">إغلاق</button><button class="btn">حفظ</button></div>`,
   async fd=>{
     if(isAdmin()){const n=(fd.get('sname')||'').trim();if(n&&n!==s.name)await check(sb.from('spaces').update({name:n}).eq('id',sid).select('id'))}
@@ -1025,7 +1067,7 @@ document.addEventListener('click',async e=>{
     if(a==='close'){closePanel();return}
     if(a==='drawer'){$('#side').classList.toggle('on');$('#veil').classList.toggle('on',$('#side').classList.contains('on'));return}
     if(a==='addSpace'){addSpace();return}
-    if(a==='addList'){addList(el.dataset.sid,el.dataset.parent||null);return}
+    if(a==='addList'){addList(el.dataset.sid,el.dataset.parent||null,el.dataset.kind||null);return}
     if(a==='manage'){manage(el.dataset.sid);return}
     if(a==='account'){account();return}
     if(a==='addUser'){addUser();return}
@@ -1061,7 +1103,7 @@ document.addEventListener('change',e=>{
   if(!t||!$('#panel').contains(el))return;
   if(el.dataset.sub){upd(t.id,{subtasks:(t.subtasks||[]).map(x=>x.id===el.dataset.sub?{...x,done:el.checked}:x)});return}
   const k=el.dataset.k;
-  if(['status','priority','start','due','list'].includes(k)){if((t[k]||'')!==el.value){upd(t.id,{[k]:el.value});if(k==='status'||k==='due')notify(t,k,watchers(t),el.value)}return}
+  if(['status','priority','start','due','list','startTime','dueTime'].includes(k)){if((t[k]||'')!==el.value){upd(t.id,{[k]:el.value});if(k==='status'||k==='due')notify(t,k,watchers(t),el.value);if(k==='dueTime'&&t.due)notify(t,'due',watchers(t),t.due)}return}
   if(k==='title'){const v=el.value.trim();if(v&&v!==t.title)upd(t.id,{title:v});else el.value=t.title;return}
   if(k==='desc'){if(el.value!==(t.desc||''))upd(t.id,{desc:el.value});return}
 });

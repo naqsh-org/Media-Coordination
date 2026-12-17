@@ -76,6 +76,7 @@ h1,h2,h3{margin:0;line-height:1.15}
 .nl3{padding-inline-start:62px;font-size:13.5px;min-height:32px}
 .fold .fic{flex:none;margin-inline-end:6px;color:#9fd3d6}.fold{display:flex;align-items:center}
 .addrow{display:flex;flex-wrap:wrap}.addrow .addl{flex:1 1 auto;width:auto}
+.lp{display:flex;gap:6px;flex-wrap:wrap;min-width:0}.lp select{flex:1 1 140px;min-width:0}
 .dt{display:flex;gap:6px;min-width:0}.dt input[type=date]{flex:1.4;min-width:0}.dt input[type=time]{flex:1;min-width:0}
 .seen{font-size:12px;font-weight:700;white-space:nowrap;margin-inline-start:6px}.seen.ok{color:#2e9e6a}.seen.part{color:#b7791f}.seen.no{color:#a3b1b4}
 .seenl{display:grid;gap:6px}.seenl>div{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px}.seenl b{font-size:12.5px;font-weight:700}.seenl b.ok{color:#2e9e6a}.seenl b.no{color:#8a9a9e}
@@ -359,6 +360,27 @@ const foldersOf=pid=>S.lists.filter(l=>l.parent===pid&&l.kind==='folder').sort((
 const isFolder=id=>S.lists.find(l=>l.id===id)?.kind==='folder';
 const mainOf=id=>{let x=id;for(let i=0;i<4;i++){const p=parentOf(x);if(!p)return x;x=p}return x};
 const canFolder=pid=>{const l=S.lists.find(x=>x.id===pid);return !!l&&l.kind!=='folder'&&(isAdmin()||(role()==='manager'&&mgrList(pid)))};
+/* list picker: main › sub/folder › folder — each level appears only if it has children */
+function mountPicker(box,sid,cur,onPick,disabled){
+  const ok=new Set(taskLists(sid).map(l=>l.id));
+  const kids=pid=>[...subsOf(pid),...foldersOf(pid)].filter(l=>ok.has(l.id)||[...foldersOf(l.id)].some(f=>ok.has(f.id)));
+  const mains=mainsOf(sid).filter(m=>ok.has(m.id)||kids(m.id).length);
+  let path=[];{let x=cur;for(let i=0;x&&i<4;i++){path.unshift(x);x=parentOf(x)}}
+  if(!mains.some(m=>m.id===path[0]))path=mains[0]?[mains[0].id]:[];
+  const draw=()=>{
+    const lv=[];
+    lv.push({opts:mains.map(m=>[m.id,m.name]),val:path[0]||'',lbl:'القائمة الرئيسية'});
+    const k2=path[0]?kids(path[0]):[];
+    if(k2.length)lv.push({opts:[['',ok.has(path[0])?'— في القائمة الرئيسية نفسها —':'— اختر —'],...k2.map(l=>[l.id,(l.kind==='folder'?'📁 ':'')+l.name])],val:path[1]||'',lbl:'قائمة فرعية أو مجلد'});
+    const s2=path[1]&&S.lists.find(l=>l.id===path[1]);
+    const k3=s2&&s2.kind!=='folder'?foldersOf(s2.id).filter(f=>ok.has(f.id)):[];
+    if(k3.length)lv.push({opts:[['',ok.has(path[1])?'— في القائمة الفرعية نفسها —':'— اختر —'],...k3.map(f=>[f.id,'📁 '+f.name])],val:path[2]||'',lbl:'مجلد'});
+    box.innerHTML=lv.map((L,i)=>`<select data-lp="${i}" aria-label="${L.lbl}" ${disabled?'disabled':''}>${L.opts.map(([v,n])=>`<option value="${esc(v)}" ${v===L.val?'selected':''}>${esc(n)}</option>`).join('')}</select>`).join('')||'<small>— لا قوائم —</small>';
+    box.querySelectorAll('select').forEach(sel=>sel.onchange=()=>{const i=+sel.dataset.lp;path=path.slice(0,i);if(sel.value)path[i]=sel.value;draw();const v=[...path].reverse().find(x=>x&&ok.has(x))||'';onPick(v)});
+  };
+  draw();
+  return ()=>[...path].reverse().find(x=>x&&ok.has(x))||'';
+}
 const FOLD='<svg class="fic" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.3l2 2h8.7A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" fill="currentColor" opacity=".85"/></svg>';
 const listName=id=>{const out=[];let l=S.lists.find(x=>x.id===id);for(let i=0;l&&i<4;i++){out.unshift(l.name);l=l.parent&&S.lists.find(x=>x.id===l.parent)}return out.join(' › ')};
 const inList=(t,lid)=>t.list===lid||parentOf(t.list)===lid||parentOf(parentOf(t.list))===lid;
@@ -705,7 +727,7 @@ function renderPanel(){
   <span>الأولوية</span><select data-k="priority" ${fdis}>${PR.map(x=>`<option value="${x.k}" ${prO(t.priority).k===x.k?'selected':''}>${x.n}</option>`).join('')}</select>
   <span>البدء</span><div class="dt"><input type="date" data-k="start" value="${esc(t.start||'')}" ${fdis} aria-label="تاريخ البدء"><input type="time" data-k="startTime" value="${esc(t.startTime||'')}" ${fdis} aria-label="توقيت البدء"></div>
   <span>التسليم</span><div class="dt"><input type="date" data-k="due" value="${esc(t.due||'')}" ${fdis} aria-label="تاريخ التسليم"><input type="time" data-k="dueTime" value="${esc(t.dueTime||'')}" ${fdis} aria-label="توقيت التسليم"></div>
-  <span>القائمة</span><select data-k="list" ${fdis}>${[...new Set([...taskLists(t.space).map(l=>l.id),t.list])].map(id=>`<option value="${esc(id)}" ${t.list===id?'selected':''}>${esc(listName(id)||'—')}</option>`).join('')}</select>
+  <span>القائمة</span>${full?'<div class="lp" id="plp"></div>':`<div style="padding:8px 0">${esc(listName(t.list)||'—')}</div>`}
   <span>المكلّفون</span><div class="as">${ppl.map(i=>`<button class="ac ${(t.assignees||[]).includes(i)?'on':''}" data-asg="${esc(i)}" ${fdis}>${av(i)}${esc(nm(i))}</button>`).join('')||(full?'<small>لا أعضاء في هذه المساحة</small>':'<small>—</small>')}</div>
   <span>أسندها</span><div style="display:flex;gap:8px;align-items:center">${t.createdBy?av(t.createdBy)+esc(nm(t.createdBy)):'—'}</div>
   ${seenLine(t)}
@@ -719,6 +741,7 @@ function renderPanel(){
   <div class="meta">أنشأها ${esc(nm(t.createdBy))} · ${fmtTime(t.createdAt)}${t.updatedAt?` — آخر تعديل ${fmtTime(t.updatedAt)}`:''}</div>
   </div>`;
   p.dataset.id=t.id;p.classList.add('on');$('#veil').classList.add('on');
+  if(full&&$('#plp'))mountPicker($('#plp'),t.space,t.list,v=>{if(v&&v!==t.list)upd(t.id,{list:v})});
   renderComments();
   p.querySelector('.pb').scrollTop=sc;
   if(k){const el=p.querySelector(`[data-k="${k}"]`);if(el){if(el.tagName==='TEXTAREA'||el.type==='text'||!el.type)el.value=v;el.focus();try{el.setSelectionRange(ss,ss)}catch(e){}}}
@@ -759,12 +782,13 @@ function newTask(status,pre){
   let sid=sp.find(s=>s.id===S.ws)?.id||sp[0].id,sel=new Set(pre?[pre]:[]);
   const draw=f=>{
     const ls=listsOf(sid),ppl=assignable(sid,S.me);
-    f.querySelector('#nl').innerHTML=taskLists(sid).sort((a,b)=>listName(a.id).localeCompare(listName(b.id),'ar')).map(l=>`<option value="${esc(l.id)}" ${l.id===S.list?'selected':''}>${l.kind==='folder'?'📁 ':''}${esc(listName(l.id))}</option>`).join('')||'<option value="">— لا قوائم —</option>';
+    const get=mountPicker(f.querySelector('#nlp'),sid,S.list&&S.lists.find(l=>l.id===S.list)?.space===sid?S.list:null,v=>{f.querySelector('#nl').value=v});f.querySelector('#nl').value=get();
     f.querySelector('#na').innerHTML=ppl.map(i=>`<button type="button" class="ac ${sel.has(i)?'on':''}" data-nasg="${esc(i)}">${av(i)}${esc(nm(i))}</button>`).join('')||'<small>أضف أعضاء لهذه المساحة أولاً</small>';
   };
   modal(`<h2>مهمة جديدة</h2>
   <label>العنوان<input name="title" required placeholder="مثال: تجهيز قائمة المتطوعين لنشاط القصير"></label>
-  <div class="r2">${sp.length>1?`<label>الجهة<select name="space" id="ns">${sp.map(s=>`<option value="${esc(s.id)}" ${s.id===sid?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>`:`<input type="hidden" name="space" value="${esc(sid)}">`}<label>القائمة<select name="list" id="nl"></select></label></div>
+  <div class="r2">${sp.length>1?`<label>الجهة<select name="space" id="ns">${sp.map(s=>`<option value="${esc(s.id)}" ${s.id===sid?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>`:`<input type="hidden" name="space" value="${esc(sid)}">`}</div>
+  <label>القائمة</label><div class="lp" id="nlp"></div><input type="hidden" name="list" id="nl">
   <div class="r2"><label>الحالة<select name="status">${ST.map(x=>`<option value="${x.k}" ${x.k===(status||'todo')?'selected':''}>${x.n}</option>`).join('')}</select></label><label>الأولوية<select name="priority">${PR.map(x=>`<option value="${x.k}" ${x.k==='normal'?'selected':''}>${x.n}</option>`).join('')}</select></label></div>
   <div class="r2"><label>تاريخ البدء<span class="dt"><input type="date" name="start" value="${today()}"><input type="time" name="startTime" aria-label="توقيت البدء"></span></label><label>تاريخ التسليم<span class="dt"><input type="date" name="due"><input type="time" name="dueTime" aria-label="توقيت التسليم"></span></label></div>
   <label>المكلّفون</label><div class="as" id="na"></div>

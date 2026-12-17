@@ -79,6 +79,12 @@ h1,h2,h3{margin:0;line-height:1.15}
 .lp{display:flex;gap:6px;flex-wrap:wrap;min-width:0}.lp select{flex:1 1 140px;min-width:0}
 .dt{display:flex;gap:6px;min-width:0}.dt input[type=date]{flex:1.4;min-width:0}.dt input[type=time]{flex:1;min-width:0}
 .seen{font-size:12px;font-weight:700;white-space:nowrap;margin-inline-start:6px}.seen.ok{color:#2e9e6a}.seen.part{color:#b7791f}.seen.no{color:#a3b1b4}
+.seen.new{background:#EF426F;color:#fff;border-radius:99px;padding:1px 8px;font-size:11.5px}
+.row.unread .rt b{font-weight:800}.row.unread{box-shadow:inset -4px 0 0 #EF426F}
+.seenl b.stale{color:#b7791f}.seenl small{color:#8a9a9e;font-size:12px}
+.editn{background:#fff6e5;border-color:#f0c36d;color:#6b4b10}
+.hist{margin-top:14px;border:1px solid var(--line,#e3eaeb);border-radius:12px;padding:8px 12px}.hist summary{cursor:pointer;font-weight:700;padding:4px 0}
+.hist>div{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid var(--line,#eef2f2);font-size:13.5px}.hist>div small{color:#8a9a9e;white-space:nowrap}
 .seenl{display:grid;gap:6px}.seenl>div{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px}.seenl b{font-size:12.5px;font-weight:700}.seenl b.ok{color:#2e9e6a}.seenl b.no{color:#8a9a9e}
 main{display:flex;flex-direction:column;min-width:0}
 .top{display:flex;gap:10px;align-items:center;padding:10px 20px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
@@ -399,7 +405,7 @@ function switchWs(id){if(id===S.ws)return;S.ws=id;S.list='';S.fA='';closePanel()
 const C=window.NQ_CONFIG||{};
 let sb=null;
 const ms=v=>v?new Date(v).getTime():0;
-const nTask=r=>({id:r.id,title:r.title,desc:r.description||'',space:r.space,list:r.list,status:r.status,priority:r.priority,due:r.due_date||'',start:r.start_date||'',dueTime:(r.due_time||'').slice(0,5),startTime:(r.start_time||'').slice(0,5),assignees:r.assignees||[],subtasks:r.subtasks||[],createdBy:r.created_by,createdAt:ms(r.created_at),updatedAt:ms(r.updated_at)});
+const nTask=r=>({id:r.id,title:r.title,desc:r.description||'',space:r.space,list:r.list,status:r.status,priority:r.priority,due:r.due_date||'',start:r.start_date||'',dueTime:(r.due_time||'').slice(0,5),startTime:(r.start_time||'').slice(0,5),assignees:r.assignees||[],subtasks:r.subtasks||[],createdBy:r.created_by,editedAt:r.edited_at?ms(r.edited_at):0,editedBy:r.edited_by,createdAt:ms(r.created_at),updatedAt:ms(r.updated_at)});
 const nNote=r=>({id:r.id,to:r.to_user,by:r.from_user,task:r.task,title:r.title,space:r.space,kind:r.kind,val:r.val,at:ms(r.at),read:r.read});
 const nCmt=r=>({id:r.id,task:r.task,by:r.author,text:r.body,mentions:r.mentions||[],at:ms(r.at)});
 const KM={desc:'description',due:'due_date',start:'start_date',dueTime:'due_time',startTime:'start_time'};
@@ -413,6 +419,7 @@ const F={
     const prev=new Set(S.notes.map(n=>n.id));S.notes=data.map(nNote);
     if(S.nLoaded){const f=S.notes.find(n=>!prev.has(n.id)&&!n.read);if(f){toast(noteText(f));buzz()}}else cleanNotes();S.nLoaded=true},
   team_requests:async()=>{if(!['admin','manager'].includes(role())){S.reqs=[];return}const {data,error}=await sb.from('team_requests').select('*').eq('status','pending').order('at');S.reqs=error?[]:(data||[])},
+  task_events:async()=>{if(!S.open){S.events=[];return}const {data,error}=await sb.from('task_events').select('*').eq('task',S.open).order('at',{ascending:false}).limit(60);S.events=error?[]:(data||[])},
   task_seen:async()=>{const {data,error}=await sb.from('task_seen').select('*');S.seen=error?[]:(data||[])},
   comments:async()=>{if(!S.open){S.comments=[];return}const {data}=await sb.from('comments').select('*').eq('task',S.open).order('at');S.comments=(data||[]).map(nCmt)}
 };
@@ -445,6 +452,7 @@ function subscribe(){
   if(subd)return;subd=true;
   sb.channel('nq-all').on('postgres_changes',{event:'*',schema:'public'},p=>{
     const t=p.table;if(t==='comments'){if(S.open)refetch('comments');return}
+    if(t==='task_events'){if(S.open)refetch('task_events');return}
     if(t==='notes'){refetch('notes');refetch('team_requests');return}
     if(!S.loaded&&t==='members'){F.members().then(()=>{if(role())location.reload()});return}
     refetch(t);
@@ -587,7 +595,7 @@ function handleLink(search){
 if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.nqOpen&&S.loaded)try{handleLink(new URL(e.data.nqOpen).search)}catch(_){}});
 function noteText(n){
   const b=nm(n.by),t='«'+(n.title||'مهمة')+'»';
-  return ({assign:`${b} أسند إليك المهمة ${t}`,mention:`${b} ذكرك في تعليق على ${t}`,comment:`${b} علّق على ${t}`,status:`${b} غيّر حالة ${t} إلى «${stO(n.val).n}»`,due:`${b} غيّر موعد ${t} إلى ${n.val?(()=>{const x=n.task&&T(n.task);return x&&x.due===n.val?dueLbl(x):fmtDue(n.val)})():'بلا موعد'}`,seen:`${b} شاهد المهمة ${t} ✓✓`,remind:(()=>{const x=n.task&&T(n.task);return `🔔 ${b} يذكّرك بالمهمة ${t}${x&&x.due?' — التسليم '+dueLbl(x):''}${n.val?' : «'+n.val+'»':''}`})(),team:`${b} أضاف «${n.title||'عضواً'}» إلى قائمة «${n.val?listName(n.val):''}» — امنحه قوائمه الفرعية ومهامه`,
+  return ({assign:`${b} أسند إليك المهمة ${t}`,mention:`${b} ذكرك في تعليق على ${t}`,comment:`${b} علّق على ${t}`,status:`${b} غيّر حالة ${t} إلى «${stO(n.val).n}»`,due:`${b} غيّر موعد ${t} إلى ${n.val?(()=>{const x=n.task&&T(n.task);return x&&x.due===n.val?dueLbl(x):fmtDue(n.val)})():'بلا موعد'}`,seen:n.val==='edit'?`${b} شاهد التعديل على المهمة ${t} ✓✓`:`${b} شاهد المهمة ${t} ✓✓`,edit:`✎ ${b} عدّل المهمة ${t}${n.val?': '+n.val:''} — افتحها لمراجعة التعديل`,remind:(()=>{const x=n.task&&T(n.task);return `🔔 ${b} يذكّرك بالمهمة ${t}${x&&x.due?' — التسليم '+dueLbl(x):''}${n.val?' : «'+n.val+'»':''}`})(),team:`${b} أضاف «${n.title||'عضواً'}» إلى قائمة «${n.val?listName(n.val):''}» — امنحه قوائمه الفرعية ومهامه`,
     teamreq:(()=>{const [a,l]=(n.val||'').split(':');return `${b} يطلب ${a==='add'?'إضافة':'إخراج'} «${n.title}» ${a==='add'?'إلى':'من'} فريق «${listName(l)}» — بانتظار موافقتك`})(),
     test:'إشعار تجريبي — الإشعارات تعمل على هذا الجهاز ✅',
     teamdec:(()=>{const [a,l,o]=(n.val||'').split(':');return `${o==='ok'?'وافقت':'رفضت'} الإدارة على ${a==='add'?'إضافة':'إخراج'} «${n.title}» ${a==='add'?'إلى':'من'} فريق «${listName(l)}»`})()})[n.kind]||`${b} حدّث ${t}`;
@@ -652,7 +660,7 @@ function renderMain(){
 }
 function row(t){
   const s=stO(t.status),p=prO(t.priority),sub=t.subtasks||[],dn=sub.filter(x=>x.done).length;
-  return `<div class="row" data-open="${esc(t.id)}"><button class="sdot ${t.status==='done'?'full':''}" style="--c:${s.c}" data-st="${esc(t.id)}" aria-label="الحالة: ${s.n}"></button><div class="rt"><b class="${t.status==='done'?'done':''}">${esc(t.title)}</b><small>${esc(listName(t.list))}${sub.length?` · ☑ ${dn}/${sub.length}`:''}</small></div>${avs(t.assignees)}<span class="due ${dueCls(t)}">${dueLbl(t)}</span>${seenBadge(t)}<span class="flag" title="${p.n}">${flag(p.c)}</span></div>`;
+  return `<div class="row ${unreadForMe(t)?'unread':''}" data-open="${esc(t.id)}"><button class="sdot ${t.status==='done'?'full':''}" style="--c:${s.c}" data-st="${esc(t.id)}" aria-label="الحالة: ${s.n}"></button><div class="rt"><b class="${t.status==='done'?'done':''}">${esc(t.title)}</b><small>${esc(listName(t.list))}${sub.length?` · ☑ ${dn}/${sub.length}`:''}</small></div>${avs(t.assignees)}<span class="due ${dueCls(t)}">${dueLbl(t)}</span>${seenBadge(t)}<span class="flag" title="${p.n}">${flag(p.c)}</span></div>`;
 }
 const grp=(title,c,arr,addSt)=>`<section class="grp"><div class="gh"><span class="pill" style="--c:${c}">${title}</span><small>${arr.length}</small>${addSt?`<button class="add" data-act="new" data-status="${addSt}">+ مهمة</button>`:''}</div>${arr.length?`<div class="rows">${arr.map(row).join('')}</div>`:''}</section>`;
 function viewMy(c){
@@ -736,6 +744,7 @@ function renderPanel(){
   p.innerHTML=`<div class="pt"><span class="dot" style="--c:${col(s?.color)}"></span><span>${esc(wsName(t.space))} › ${esc(listName(t.list))}</span><span class="sp"></span>${canRemind(t)?`<button class="btn sm" data-act="remind" ${remindedAgo(t.id)?'disabled title="أُرسل تذكير قبل قليل"':''}>🔔 ${remindedAgo(t.id)?'أُرسل التذكير':'إرسال تذكير'}</button>`:''}${canDel(t)?'<button class="btn ghost sm" data-act="del">حذف</button>':''}<button class="x" data-act="close" aria-label="إغلاق">×</button></div>
   <div class="pb">
   <textarea class="ttl" data-k="title" rows="2" ${fdis} aria-label="عنوان المهمة">${esc(t.title)}</textarea>
+  ${S.openStale&&S.openStale.at?`<div class="note editn">✎ <b>عُدّلت هذه المهمة</b> بعد آخر مشاهدة لك — بواسطة ${esc(nm(S.openStale.by))} · ${fmtTime(S.openStale.at)}${(()=>{const f=[...new Set((S.events||[]).filter(e=>e.kind==='edit'&&ms(e.at)>S.openStale.since).flatMap(e=>e.fields||[]))];return f.length?`<br>ما تغيّر: <b>${esc(f.join('، '))}</b>`:''})()}</div>`:''}
   ${full?'':ed?'<div class="note">يمكنك تغيير حالة المهمة، وتعليم المهام الفرعية كمنجزة، والتعليق. تفاصيل المهمة يحددها المشرف.</div>':'<div class="note">عرض فقط.</div>'}
   <div class="props">
   <span>الحالة</span><select data-k="status" ${dis}>${ST.map(x=>`<option value="${x.k}" ${stO(t.status).k===x.k?'selected':''}>${x.n}</option>`).join('')}</select>
@@ -751,9 +760,10 @@ function renderPanel(){
   <div class="sec">المهام الفرعية <small>${dn}/${sub.length}</small>${sub.length?`<span class="prog"><i style="width:${dn/sub.length*100}%"></i></span>`:''}</div>
   ${sub.map(x=>`<div class="st"><input type="checkbox" data-sub="${esc(x.id)}" ${x.done?'checked':''} ${dis} aria-label="إنجاز"><span class="${x.done?'d':''}">${esc(x.t)}</span>${full?`<button data-subdel="${esc(x.id)}" aria-label="حذف">×</button>`:''}</div>`).join('')}
   ${full?'<input data-k="newsub" placeholder="+ أضف مهمة فرعية واضغط Enter" enterkeyhint="done">':''}
+  ${histHTML(t)}
   <div class="sec">التعليقات</div><div id="cmts"></div>
   ${canComment(t)?`<div style="display:flex;gap:8px;margin-top:8px"><textarea data-k="cmt" rows="2" placeholder="اكتب تعليقاً…"></textarea><button class="btn" data-act="cmt">إرسال</button></div><div class="mch">اذكر: ${[...new Set(full?people(t.space):[...(t.assignees||[]),t.createdBy])].filter(i=>i&&i!==S.me).map(i=>`<button class="${S.mention.has(i)?'on':''}" data-men="${esc(i)}">@${esc(nm(i))}</button>`).join('')}</div>`:''}
-  <div class="meta">أنشأها ${esc(nm(t.createdBy))} · ${fmtTime(t.createdAt)}${t.updatedAt?` — آخر تعديل ${fmtTime(t.updatedAt)}`:''}</div>
+  <div class="meta">أنشأها ${esc(nm(t.createdBy))} · ${fmtTime(t.createdAt)}${t.editedAt?` — آخر تعديل ${fmtTime(t.editedAt)} بواسطة ${esc(nm(t.editedBy))}`:''}</div>
   </div>`;
   p.dataset.id=t.id;p.classList.add('on');$('#veil').classList.add('on');
   if(full&&$('#plp'))mountPicker($('#plp'),t.space,t.list,v=>{if(v&&v!==t.list)upd(t.id,{list:v})});
@@ -766,14 +776,23 @@ function renderComments(){
   b.innerHTML=S.comments.map(c=>`<div class="cm">${av(c.by)}<div><b>${esc(nm(c.by))}</b> <small>${fmtTime(c.at)}</small><p>${esc(c.text).replace(/@([^\s@]+(?: [^\s@]+)?)/g,m=>(c.mentions||[]).some(i=>m==='@'+esc(nm(i)))?`<b style="color:var(--teal)">${m}</b>`:m)}</p></div></div>`).join('')||'<small style="color:var(--mut)">لا تعليقات بعد</small>';
 }
 async function openTask(id){S.open=id;S.comments=[];S.mention=new Set();renderPanel();
-  const t=T(id);if(t&&(t.assignees||[]).includes(S.me)&&!seenOf(id,S.me)){sb.rpc('mark_seen',{p_task:id}).then(async r=>{if(!r.error&&r.data){await F.task_seen();if(S.open===id)renderPanel()}})}
-  await F.comments();renderComments()}
+  const t=T(id);S.openStale=null;S.events=[];
+  if(t&&(t.assignees||[]).includes(S.me)&&seenState(t,S.me)!=='ok'){
+    S.openStale=seenState(t,S.me)==='stale'?{by:t.editedBy,at:t.editedAt,since:ms(seenOf(id,S.me).seen_at)}:null;
+    sb.rpc('mark_seen',{p_task:id}).then(async r=>{if(!r.error&&r.data){await F.task_seen();await F.task_events();if(S.open===id)renderPanel();renderMain()}})}
+  await Promise.all([F.comments(),F.task_events()]);renderPanel()}
+const seenState=(t,u)=>{const r=seenOf(t.id,u);if(!r)return 'none';return t.editedAt&&ms(r.seen_at)<t.editedAt?'stale':'ok'};
+const unreadForMe=t=>(t.assignees||[]).includes(S.me)&&t.status!=='done'&&seenState(t,S.me)!=='ok';
 const seenOf=(tid,u)=>(S.seen||[]).find(x=>x.task===tid&&x.user_id===u);
 const canSeeSeen=t=>['admin','viewer'].includes(role())||t.createdBy===S.me||(role()==='manager'&&mgrList(t.list));
-const seenBadge=t=>{const a=(t.assignees||[]).filter(i=>i!==S.me);if(!a.length||t.status==='done'||!canSeeSeen(t))return '';const n=a.filter(i=>seenOf(t.id,i)).length;
-  return n===a.length?`<span class="seen ok" title="شاهدها ${a.length>1?'الجميع':'المكلّف'}">✓✓</span>`:n?`<span class="seen part" title="شاهدها ${n} من ${a.length}">✓ ${n}/${a.length}</span>`:`<span class="seen no" title="لم يفتحها المكلّف بعد">✓</span>`};
+const seenBadge=t=>{if(unreadForMe(t))return `<span class="seen new">${seenState(t,S.me)==='stale'?'معدّلة':'جديدة'}</span>`;
+  const a=(t.assignees||[]).filter(i=>i!==S.me);if(!a.length||t.status==='done'||!canSeeSeen(t))return '';const n=a.filter(i=>seenState(t,i)==='ok').length,st=a.some(i=>seenState(t,i)==='stale');
+  return n===a.length?`<span class="seen ok" title="شاهدها ${a.length>1?'الجميع':'المكلّف'}${t.editedAt?' بعد آخر تعديل':''}">✓✓</span>`:n?`<span class="seen part" title="شاهدها ${n} من ${a.length}">✓ ${n}/${a.length}</span>`:`<span class="seen no" title="${st?'لم يشاهد التعديل الأخير بعد':'لم يفتحها المكلّف بعد'}">${st?'✎ ✓':'✓'}</span>`};
 const seenLine=t=>{if(!canSeeSeen(t))return '';const a=(t.assignees||[]);if(!a.length)return '';
-  return `<span>المشاهدة</span><div class="seenl">${a.map(i=>{const r=seenOf(t.id,i);return `<div>${av(i)}<span>${esc(nm(i))}</span>${r?`<b class="ok">✓✓ شاهدها · ${fmtTime(ms(r.seen_at))}</b>`:`<b class="no">✓ لم يفتحها بعد</b>`}</div>`}).join('')}</div>`};
+  return `<span>المشاهدة</span><div class="seenl">${a.map(i=>{const r=seenOf(t.id,i),st=seenState(t,i);return `<div>${av(i)}<span>${esc(nm(i))}</span>${st==='ok'?`<b class="ok">✓✓ شاهدها${t.editedAt?' بعد آخر تعديل':''} · ${fmtTime(ms(r.seen_at))}</b>`:st==='stale'?`<b class="stale">✎ لم يشاهد آخر تعديل بعد</b><small>(آخر مشاهدة ${fmtTime(ms(r.seen_at))})</small>`:`<b class="no">✓ لم يفتحها بعد</b>`}</div>`}).join('')}</div>`};
+const histHTML=t=>{const ev=(S.events||[]).filter(e=>e.kind==='edit'||canSeeSeen(t)||e.by_user===S.me);
+  const rows=[...ev.map(e=>({at:ms(e.at),h:e.kind==='edit'?`✎ <b>${esc(nm(e.by_user))}</b> عدّل: ${esc((e.fields||[]).join('، '))}`:`👁 <b>${esc(nm(e.by_user))}</b> ${(e.fields||[]).length?'شاهد المهمة بعد التعديل':'فتح المهمة'}`})),{at:t.createdAt,h:`＋ <b>${esc(nm(t.createdBy))}</b> أنشأ المهمة`}].sort((a,b)=>b.at-a.at);
+  return `<details class="hist" ${S.histOpen?'open':''}><summary>سجل المهمة <small>(${rows.length})</small></summary>${rows.map(r=>`<div><span>${r.h}</span><small>${fmtTime(r.at)}</small></div>`).join('')}</details>`};
 function closePanel(){S.open=null;S.comments=[];$('#panel').classList.remove('on');$('#veil').classList.remove('on')}
 
 /* ---------- popover & modals ---------- */
@@ -1147,6 +1166,7 @@ document.addEventListener('change',e=>{
   if(k==='title'){const v=el.value.trim();if(v&&v!==t.title)upd(t.id,{title:v});else el.value=t.title;return}
   if(k==='desc'){if(el.value!==(t.desc||''))upd(t.id,{desc:el.value});return}
 });
+document.addEventListener('toggle',e=>{if(e.target.classList?.contains('hist'))S.histOpen=e.target.open},true);
 document.addEventListener('keydown',e=>{
   const el=e.target;
   if(el.dataset?.k==='newsub'&&e.key==='Enter'){e.preventDefault();const v=el.value.trim(),t=T(S.open);if(!v||!t)return;el.value='';upd(t.id,{subtasks:[...(t.subtasks||[]),{id:uid(),t:v,done:false}]});return}
